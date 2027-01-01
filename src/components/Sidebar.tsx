@@ -11,7 +11,9 @@ import {
   isDraggingAtom,
   hoveredTableIdAtom,
   guestsAtom,
-  editModeAtom
+  editModeAtom,
+  addGuestAtom,
+  moveGuestAtom,
 } from "@/lib/atoms";
 import { Guest, Table } from "../types/seatingChart";
 import { ScrollArea } from "@/components/ui/scroll-area";
@@ -57,6 +59,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const setHoveredTableId = useSetAtom(hoveredTableIdAtom);
   const isDragging = useAtomValue(isDraggingAtom);
   const setGlobalGuests = useSetAtom(guestsAtom);
+  const addGuest = useSetAtom(addGuestAtom);
+  const moveGuest = useSetAtom(moveGuestAtom);
   const editMode = useAtomValue(editModeAtom);
   const [newGuestNames, setNewGuestNames] = useState<Record<string, string>>(
     {},
@@ -174,20 +178,17 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const totalGuestCount = guests.length;
   const assignedGuestCount = guests.filter((g) => g.tableId).length;
 
-  const findNextAvailableSeat = (
-    currentGuests: Guest[],
-    capacity: number,
-  ): number | null => {
-    if (currentGuests.length >= capacity) return null;
-    const occupiedSeats = new Set<number>();
-    currentGuests.forEach((guest) => {
-      if (typeof guest.chairIndex === "number")
-        occupiedSeats.add(guest.chairIndex);
+  const showTableFull = (tableId: string) => {
+    toast({
+      title: "Table Full",
+      description: `Table ${tableMap.get(tableId)?.number} has no available seats.`,
+      variant: "destructive",
+      duration: 2000,
     });
-    for (let i = 0; i < capacity; i++) {
-      if (!occupiedSeats.has(i)) return i;
-    }
-    return null;
+    setFlashErrorTableId(tableId);
+    setTimeout(() => {
+      setFlashErrorTableId(null);
+    }, 1000);
   };
 
   const handleAddGuestKeyDown = (
@@ -198,34 +199,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
         toast({ title: "View-Only Mode", description: "Cannot add guests while in view-only mode.", variant: "destructive" });
         return;
     }
-    const group = groupedGuests[tableId];
-    if (!group) return;
-    const capacity =
-      tableId === "unassigned" ? Infinity : group.tableCapacity || 0;
-    const currentTableGuests = group.guests;
-
     if (event.key === "Enter") {
       event.preventDefault();
       const name = (newGuestNames[tableId] || "").trim();
       if (!name) return;
 
-      let nextSeatIndex: number | null = null;
-      if (tableId !== "unassigned") {
-        nextSeatIndex = findNextAvailableSeat(currentTableGuests, capacity);
-        if (nextSeatIndex === null) {
-          console.error("Attempted to add guest to a full table:", tableId);
-          return;
-        }
-      }
-
-      const newGuest: Guest = {
-        id: `guest-${Date.now()}-${Math.random().toString(16).slice(2)}`,
-        firstName: name,
-        lastName: "",
-        tableId: tableId === "unassigned" ? "" : tableId,
-        chairIndex: nextSeatIndex,
-      };
-      setGlobalGuests((prev) => [...prev, newGuest]);
+      const result = addGuest(name, tableId === "unassigned" ? null : tableId);
+      if (result === "full") showTableFull(tableId);
+      if (result !== "ok") return;
       setNewGuestNames((prev) => ({ ...prev, [tableId]: "" }));
     }
   };
@@ -239,58 +220,13 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const handleDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
     setActiveDragData(null);
-    if (over && active.id !== over.id) {
-      const guestId = active.id as string;
-      const targetTableId = over.id as string;
-      const currentGuest = guests.find((g) => g.id === guestId);
-      if (!currentGuest) return;
-      if (
-        currentGuest.tableId === targetTableId &&
-        targetTableId !== "unassigned"
-      )
-        return;
-
-      if (targetTableId === "unassigned") {
-        setGlobalGuests((prev) =>
-          prev.map((g) =>
-            g.id === guestId ? { ...g, tableId: "", chairIndex: null } : g,
-          ),
-        );
-      } else {
-        const targetTable = tables.find((t) => t.id === targetTableId);
-        if (!targetTable) return;
-        const guestsAtTargetTable = guests.filter(
-          (g) => g.tableId === targetTableId,
-        );
-        const nextSeatIndex = findNextAvailableSeat(
-          guestsAtTargetTable,
-          targetTable.capacity,
-        );
-        if (nextSeatIndex !== null) {
-          setGlobalGuests((prev) =>
-            prev.map((g) =>
-              g.id === guestId
-                ? { ...g, tableId: targetTableId, chairIndex: nextSeatIndex }
-                : g,
-            ),
-          );
-        } else {
-          console.warn(
-            `Table ${targetTable.number} (${targetTableId}) is full. Cannot add guest ${guestId}.`,
-          );
-          toast({
-            title: "Table Full",
-            description: `Table ${targetTable.number} has no available seats.`,
-            variant: "destructive",
-            duration: 2000,
-          });
-          setFlashErrorTableId(targetTableId);
-          setTimeout(() => {
-            setFlashErrorTableId(null);
-          }, 1000);
-        }
-      }
-    }
+    if (!over) return;
+    const targetTableId = over.id as string;
+    const result = moveGuest(
+      active.id as string,
+      targetTableId === "unassigned" ? null : targetTableId,
+    );
+    if (result === "full") showTableFull(targetTableId);
   };
 
   const handleRemoveGuest = (guestIdToRemove: string) => {

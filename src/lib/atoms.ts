@@ -1,7 +1,19 @@
 import { atom } from "jotai";
 import { splitAtom, atomWithReset } from "jotai/utils";
 import { Table, VenueElement, Guest } from "../types/seatingChart";
-import type { VenueData } from "@shared/types/venue"; // Import shared type
+import {
+  MAX_TABLE_CAPACITY,
+  MIN_TABLE_CAPACITY,
+  type VenueData,
+} from "@shared/types/venue"; // Import shared type
+import {
+  UNSEATED,
+  findSeat,
+  isReservedTitle,
+  isVenueSpace,
+  mapGuestsByChair,
+  nextFreeSeat,
+} from "../utils/venueUtils";
 
 // Define Shape union type and export it
 export type Shape = VenueElement | Table;
@@ -15,14 +27,15 @@ export { baseShapesAtom };
 // Atom containing derived atoms for each shape
 export const shapeAtomsAtom = splitAtom(baseShapesAtom);
 
+// `null as` because without strictNullChecks atom<T>(null) is typed as a read-only atom
 // Atom to store the currently selected shape ID
-export const selectedShapeIdAtom = atom<string | null>(null);
+export const selectedShapeIdAtom = atom(null as string | null);
 
 // Atom to store the currently hovered guest ID
-export const hoveredGuestIdAtom = atom<string | null>(null);
+export const hoveredGuestIdAtom = atom(null as string | null);
 
 // Atom to store the currently hovered table ID
-export const hoveredTableIdAtom = atom<string | null>(null);
+export const hoveredTableIdAtom = atom(null as string | null);
 
 // Atom to store the dragging state
 export const isDraggingAtom = atom<boolean>(false);
@@ -54,7 +67,7 @@ export const eventTitleAtom = atom<string>("My Event");
 // --- PIN and Edit Mode Atoms ---
 // Reverted to simple primitive atom definitions
 export const editModeAtom = atom<boolean>(false);
-export const venuePinAtom = atom<string | null>(null);
+export const venuePinAtom = atom(null as string | null);
 export const pinEntryAtom = atom<string>("");
 
 // Atom for reseting atoms to initial value (if needed, check usage)
@@ -98,7 +111,7 @@ export const venueDataAtom = atom<VenueData>(
 export const venueSpaceShapeAtomsAtom = atom((get) =>
   get(shapeAtomsAtom).filter((shapeAtom) => {
     const shape = get(shapeAtom);
-    return shape.type === "venue" && shape.title === "Venue Space";
+    return isVenueSpace(shape);
   }),
 );
 
@@ -106,10 +119,174 @@ export const venueSpaceShapeAtomsAtom = atom((get) =>
 export const otherShapeAtomsAtom = atom((get) =>
   get(shapeAtomsAtom).filter((shapeAtom) => {
     const shape = get(shapeAtom);
-    // Include tables and venue elements that are NOT title 'Venue Space'
-    return (
-      shape.type === "table" ||
-      (shape.type === "venue" && shape.title !== "Venue Space")
-    );
+    return !isVenueSpace(shape);
   }),
+);
+
+// Guests keyed by chair ID, shared by every table and chair
+export const guestsByChairAtom = atom((get) =>
+  mapGuestsByChair(get(guestsAtom)),
+);
+
+// --- Editor Actions ---
+// Each action validates against current state and writes shapes and guests in one store update.
+
+export type EditResult =
+  | "ok"
+  | "view-only"
+  | "stale" // The guest, table, chair or element no longer exists
+  | "occupied"
+  | "full"
+  | "reserved";
+
+const newGuestId = () =>
+  `guest-${Date.now()}-${Math.random().toString(16).slice(2)}`;
+
+// Deletes the selected shape and unseats its guests. Returns whether anything was deleted.
+export const deleteSelectedShapeAtom = atom(null, (get, set): boolean => {
+  const shapes = get(baseShapesAtom);
+  const shape = shapes.find((s) => s.id === get(selectedShapeIdAtom));
+  if (!shape || !get(editModeAtom)) return false;
+  if (isVenueSpace(shape) && get(venueSpaceLockedAtom)) return false;
+
+  set(
+    baseShapesAtom,
+    shapes.filter((s) => s !== shape),
+  );
+  if (get(guestsAtom).some((g) => g.tableId === shape.id)) {
+    set(guestsAtom, (prev) =>
+      prev.map((g) => (g.tableId === shape.id ? { ...g, ...UNSEATED } : g)),
+    );
+  }
+  set(selectedShapeIdAtom, null);
+  return true;
+});
+
+// Adds or removes one chair. Returns the guests unseated because their chair was removed.
+export const changeTableCapacityAtom = atom(
+  null,
+  (get, set, tableId: string, change: 1 | -1): Guest[] => {
+    const table = get(baseShapesAtom).find((s) => s.id === tableId);
+    if (!get(editModeAtom) || table?.type !== "table") return [];
+    const capacity = table.capacity + change;
+    if (capacity < MIN_TABLE_CAPACITY || capacity > MAX_TABLE_CAPACITY) {
+      return [];
+    }
+
+    set(baseShapesAtom, (prev) =>
+      prev.map((s) => (s === table ? { ...table, capacity } : s)),
+    );
+    const displaced = get(guestsAtom).filter(
+      (g) => g.tableId === tableId && g.chairIndex >= capacity,
+    );
+    if (displaced.length > 0) {
+      set(guestsAtom, (prev) =>
+        prev.map((g) => (displaced.includes(g) ? { ...g, ...UNSEATED } : g)),
+      );
+    }
+    return displaced;
+  },
+);
+
+// Names the guest in a chair: edits guestId if given, otherwise seats a new guest there.
+export const saveChairGuestAtom = atom(
+  null,
+  (
+    get,
+    set,
+    {
+      chairId,
+      guestId,
+      firstName,
+      lastName,
+    }: {
+      chairId: string;
+      guestId: string | null;
+      firstName: string;
+      lastName: string;
+    },
+  ): EditResult => {
+    if (!get(editModeAtom)) return "view-only";
+    const seat = findSeat(get(baseShapesAtom), chairId);
+    if (!seat) return "stale";
+    const occupant = get(guestsByChairAtom).get(chairId);
+    if (occupant && occupant.id !== guestId) return "occupied";
+    if (guestId && !occupant) return "stale";
+
+    set(guestsAtom, (prev) =>
+      occupant
+        ? prev.map((g) =>
+            g === occupant ? { ...g, firstName, lastName, ...seat } : g,
+          )
+        : [...prev, { id: newGuestId(), firstName, lastName, ...seat }],
+    );
+    return "ok";
+  },
+);
+
+// Adds a guest to a table's next free chair, or unseated when tableId is null.
+export const addGuestAtom = atom(
+  null,
+  (get, set, firstName: string, tableId: string | null): EditResult => {
+    if (!get(editModeAtom)) return "view-only";
+    let seat: Pick<Guest, "tableId" | "chairId" | "chairIndex"> = UNSEATED;
+    if (tableId !== null) {
+      const table = get(baseShapesAtom).find((s) => s.id === tableId);
+      if (table?.type !== "table") return "stale";
+      seat = nextFreeSeat(table, get(guestsByChairAtom));
+      if (!seat) return "full";
+    }
+
+    set(guestsAtom, (prev) => [
+      ...prev,
+      { id: newGuestId(), firstName, lastName: "", ...seat },
+    ]);
+    return "ok";
+  },
+);
+
+// Moves a guest to a table's next free chair, or unseats them when tableId is null.
+export const moveGuestAtom = atom(
+  null,
+  (get, set, guestId: string, tableId: string | null): EditResult => {
+    if (!get(editModeAtom)) return "view-only";
+    const guest = get(guestsAtom).find((g) => g.id === guestId);
+    if (!guest) return "stale";
+
+    let seat: Pick<Guest, "tableId" | "chairId" | "chairIndex"> = UNSEATED;
+    if (tableId !== null) {
+      const table = get(baseShapesAtom).find((s) => s.id === tableId);
+      if (table?.type !== "table") return "stale";
+      if (guest.tableId === tableId) return "ok";
+      seat = nextFreeSeat(table, get(guestsByChairAtom));
+      if (!seat) return "full";
+    } else if (!guest.tableId) {
+      return "ok";
+    }
+
+    set(guestsAtom, (prev) =>
+      prev.map((g) => (g === guest ? { ...g, ...seat } : g)),
+    );
+    return "ok";
+  },
+);
+
+// Renames a venue element. "Venue Space" is reserved in any casing and cannot be renamed.
+export const renameElementAtom = atom(
+  null,
+  (get, set, elementId: string, title: string): EditResult => {
+    if (!get(editModeAtom)) return "view-only";
+    const element = get(baseShapesAtom).find((s) => s.id === elementId);
+    if (element?.type !== "venue") return "stale";
+    if (isVenueSpace(element) || isReservedTitle(title)) return "reserved";
+
+    set(baseShapesAtom, (prev) =>
+      prev.map((s) =>
+        s === element
+          ? { ...element, title: title.trim() || "Untitled Element" }
+          : s,
+      ),
+    );
+    return "ok";
+  },
 );

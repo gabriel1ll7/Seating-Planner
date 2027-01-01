@@ -1,148 +1,154 @@
-import type {
-  Venue,
-  VenueData,
-  CreateVenueResponse,
-} from "@shared/types/venue"; // Use path alias
+import {
+  normalizeVenueData,
+  type CreateVenueResponse,
+  type Venue,
+  type VenueData,
+} from "@shared/types/venue";
 
 const API_BASE_URL = "/api"; // Vite proxy will handle this
 
-// Define a type for the update payload to include optional pin
-export interface UpdateVenuePayload {
-  venue_data: VenueData;
-  pin?: string; // PIN is optional, only sent when setting/changing
+export interface CreateVenuePayload {
+  pin: string;
+  venue_data?: VenueData;
 }
 
-/**
- * Creates a new venue by calling the backend.
- * @returns A promise that resolves to an object containing the new slug.
- */
-export const createVenue = async (): Promise<CreateVenueResponse> => {
-  const response = await fetch(`${API_BASE_URL}/venues`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({}), // Sending empty body as backend handles defaults
-  });
+export interface UpdateVenuePayload {
+  pin: string;
+  venue_data: VenueData;
+  expectedRevision: number;
+}
 
-  if (!response.ok) {
-    // Consider more specific error handling based on status code
-    const errorBody = await response.text(); // Read error body for more details
-    throw new Error(
-      `Failed to create venue: ${response.status} ${response.statusText} - ${errorBody}`,
-    );
+/** A venue request the server answered with an error status. */
+export class VenueApiError extends Error {
+  status: number;
+  /** The server's current venue, sent with a 409. */
+  current: Venue | null;
+
+  constructor(message: string, status: number, current: Venue | null = null) {
+    super(message);
+    this.name = "VenueApiError";
+    this.status = status;
+    this.current = current;
   }
+}
 
-  return response.json();
+/** True when the server answered that it has no venue for the slug. */
+export const isVenueMissing = (error: unknown): boolean =>
+  error instanceof VenueApiError &&
+  (error.status === 404 || error.status === 400);
+
+const LOCAL_SLUG_PREFIX = "local-";
+
+/** Slug for a venue created while the server was unreachable. */
+export const createLocalSlug = (): string =>
+  `${LOCAL_SLUG_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+const parseVenue = (body: unknown): Venue | null => {
+  const venue = body as Partial<Venue> | null;
+  const venue_data = normalizeVenueData(venue?.venue_data);
+  if (
+    !venue_data ||
+    typeof venue?.slug !== "string" ||
+    !Number.isInteger(venue.revision)
+  )
+    return null;
+  return { ...(venue as Venue), venue_data };
 };
 
-/**
- * Fetches a specific venue by its slug.
- * @param slug The unique identifier of the venue.
- * @returns A promise that resolves to the Venue object.
- */
-export const getVenue = async (slug: string): Promise<Venue> => {
-  if (!slug) {
-    throw new Error("Slug must be provided to fetch a venue.");
-  }
-  const response = await fetch(`${API_BASE_URL}/venues/${slug}`);
+const sendJson = (method: "POST" | "PUT", body: unknown): RequestInit => ({
+  method,
+  headers: { "Content-Type": "application/json" },
+  body: JSON.stringify(body),
+});
 
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new Error("Venue not found."); // Specific error for 404
-    }
-    const errorBody = await response.text();
-    throw new Error(
-      `Failed to fetch venue: ${response.status} ${response.statusText} - ${errorBody}`,
-    );
-  }
+const readBody = (response: Response): Promise<unknown> =>
+  response.json().catch((): null => null); // Proxies answer errors with plain text
 
-  return response.json();
+const errorFrom = (
+  response: Response,
+  body: unknown,
+  action: string,
+): VenueApiError => {
+  const message = (body as { message?: unknown } | null)?.message;
+  return new VenueApiError(
+    typeof message === "string"
+      ? message
+      : `${action}: ${response.status} ${response.statusText}`,
+    response.status,
+    response.status === 409 ? parseVenue(body) : null,
+  );
 };
 
-/**
- * Updates an existing venue by its slug.
- * @param slug The unique identifier of the venue to update.
- * @param data An object containing the venue_data payload.
- * @returns A promise that resolves to the updated Venue object.
- */
-export const updateVenue = async (
-  slug: string,
-  data: UpdateVenuePayload,
+const requestVenue = async (
+  path: string,
+  init: RequestInit,
+  action: string,
 ): Promise<Venue> => {
-  if (!slug) {
-    throw new Error("Slug must be provided to update a venue.");
-  }
-  if (!data || typeof data.venue_data === "undefined") {
-    throw new Error("venue_data payload is required to update a venue.");
-  }
+  const response = await fetch(`${API_BASE_URL}${path}`, init);
+  const body = await readBody(response);
+  if (!response.ok) throw errorFrom(response, body, action);
+  const venue = parseVenue(body);
+  if (!venue) throw new Error(`${action}: the server sent unreadable data.`);
+  return venue;
+};
 
-  const response = await fetch(`${API_BASE_URL}/venues/${slug}`, {
-    method: "PUT",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify(data), // Send the whole { venue_data: { ... } } object
-  });
+/** Creates a venue protected by the given PIN. */
+export const createVenue = (
+  payload: CreateVenuePayload,
+): Promise<CreateVenueResponse> =>
+  requestVenue("/venues", sendJson("POST", payload), "Failed to create venue");
 
-  if (!response.ok) {
-    if (response.status === 404) {
-      throw new Error("Venue not found for update."); // Specific error for 404
-    }
-    const errorBody = await response.text();
-    throw new Error(
-      `Failed to update venue: ${response.status} ${response.statusText} - ${errorBody}`,
-    );
+/** Fetches a venue by its slug. */
+export const getVenue = async (
+  slug: string,
+  signal?: AbortSignal,
+): Promise<Venue> => {
+  if (slug.startsWith(LOCAL_SLUG_PREFIX)) {
+    throw new VenueApiError("Venue not found.", 404);
   }
-
-  return response.json();
+  return requestVenue(
+    `/venues/${encodeURIComponent(slug)}`,
+    { signal },
+    "Failed to fetch venue",
+  );
 };
 
 /**
- * Validates a PIN for a given venue slug against the backend.
- * @param slug The unique identifier of the venue.
- * @param pin The 4-digit PIN to validate.
- * @returns A promise that resolves to an object with a success boolean and optional message.
+ * Updates a venue if the server still has `expectedRevision`. Otherwise it
+ * rejects with a 409 VenueApiError that carries the current venue.
  */
+export const updateVenue = (
+  slug: string,
+  payload: UpdateVenuePayload,
+): Promise<Venue> =>
+  requestVenue(
+    `/venues/${encodeURIComponent(slug)}`,
+    sendJson("PUT", payload),
+    "Failed to update venue",
+  );
+
+/** Checks a PIN without changing the venue. */
 export const validatePinOnServer = async (
   slug: string,
   pin: string,
 ): Promise<{ success: boolean; message?: string }> => {
-  if (!slug) {
-    throw new Error("Slug must be provided to validate a PIN.");
-  }
-  if (!pin || typeof pin !== "string" || !/^\d{4}$/.test(pin)) {
+  if (!/^\d{4}$/.test(pin)) {
     throw new Error("PIN must be a 4-digit string for validation.");
   }
-
-  const response = await fetch(`${API_BASE_URL}/venues/${slug}/validate-pin`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-    },
-    body: JSON.stringify({ pin }),
-  });
-
-  const responseData = await response.json(); // Always parse JSON body
-
-  if (!response.ok) {
-    // Use message from responseData if available, otherwise a generic one
-    const message =
-      responseData.message ||
-      `PIN validation failed: ${response.status} ${response.statusText}`;
-    // For PIN validation, we don't throw an error directly for failed attempts (403),
-    // instead, we return success: false. But other errors (500, 400) should still throw.
-    if (
-      response.status !== 403 &&
-      response.status !== 400 &&
-      response.status !== 404
-    ) {
-      // 403 is invalid pin, 400 is bad request (e.g. bad slug/pin format), 404 venue not found during validation (treated as invalid pin)
-      // these are handled by returning success: false
-      throw new Error(message);
-    }
-    return { success: false, message };
+  const response = await fetch(
+    `${API_BASE_URL}/venues/${encodeURIComponent(slug)}/validate-pin`,
+    sendJson("POST", { pin }),
+  );
+  const body = await readBody(response);
+  if (response.ok) {
+    return {
+      success: (body as { success?: unknown } | null)?.success === true,
+    };
   }
-
-  return responseData; // Should be { success: true } from backend on 200 OK
+  const error = errorFrom(response, body, "PIN validation failed");
+  // Rejected PINs are an answer, not a failure; anything else still throws
+  if ([400, 403, 404].includes(response.status)) {
+    return { success: false, message: error.message };
+  }
+  throw error;
 };

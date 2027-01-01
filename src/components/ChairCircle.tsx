@@ -1,6 +1,5 @@
 import React, {
   useState,
-  useMemo,
   useEffect,
   useRef,
   useCallback,
@@ -10,13 +9,13 @@ import Konva from "konva";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   modalStateAtom,
-  guestsAtom,
+  guestsByChairAtom,
   hoveredGuestIdAtom,
   isDraggingAtom,
   stageScaleAtom,
   editModeAtom
 } from "@/lib/atoms";
-import { Guest } from "../types/seatingChart";
+import { chairIdFor } from "@shared/types/venue";
 import { useTheme } from "@/components/ThemeProvider";
 
 interface ChairCircleProps {
@@ -69,7 +68,8 @@ export const ChairCircle: React.FC<ChairCircleProps> = ({
   registerRef, // Receive the callback function
 }) => {
   const [, setModalState] = useAtom(modalStateAtom);
-  const [guests] = useAtom(guestsAtom);
+  const chairId = chairIdFor(tableId, chairIndex);
+  const guest = useAtomValue(guestsByChairAtom).get(chairId);
   const currentStageScale = useAtomValue(stageScaleAtom); // Get current stage scale
   const [hoveredGuestId, setHoveredGuestId] = useAtom(hoveredGuestIdAtom); // Read and set
   const isDragging = useAtomValue(isDraggingAtom); // Read drag state
@@ -82,18 +82,6 @@ export const ChairCircle: React.FC<ChairCircleProps> = ({
 
   // Choose colors based on theme
   const COLORS = LIGHT_COLORS;
-
-  const guestNameMap = useMemo(() => {
-    const map = new Map<string, string>();
-    guests.forEach((guest) => {
-      if (guest.id && guest.firstName && guest.lastName) {
-        map.set(guest.id, `${guest.firstName} ${guest.lastName}`);
-      } else if (guest.id && guest.firstName) {
-        map.set(guest.id, guest.firstName);
-      }
-    });
-    return map;
-  }, [guests]);
 
   // Determine if this chair should be highlighted (moved declaration earlier)
   const shouldHighlight =
@@ -133,10 +121,9 @@ export const ChairCircle: React.FC<ChairCircleProps> = ({
   const handleClick = () => {
     if (!editMode) return; // Prevent opening modal in view-only mode
 
-    const uniqueChairId = `${tableId}---${chairIndex}`;
     setModalState({
       isOpen: true,
-      chairId: uniqueChairId,
+      chairId,
       guestId: guestId,
     });
   };
@@ -178,8 +165,8 @@ export const ChairCircle: React.FC<ChairCircleProps> = ({
     }
   };
 
-  const guestName = guestId
-    ? guestNameMap.get(guestId) || "Unknown Guest"
+  const guestName = guest
+    ? `${guest.firstName} ${guest.lastName}`.trim() || "Unknown Guest"
     : "Empty Seat";
 
   // Tooltip specific calculations based on stage scale

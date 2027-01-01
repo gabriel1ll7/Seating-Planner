@@ -1,29 +1,24 @@
-import React, {
-  useRef,
-  useState,
-  useEffect,
-  useCallback,
-  useMemo,
-} from "react";
+import React, { useRef, useState, useEffect, useCallback } from "react";
+import { useParams } from "react-router-dom";
 import { Stage, Layer } from "react-konva";
 import Konva from "konva"; // Import Konva namespace
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   selectedShapeIdAtom,
   venueSpaceShapeAtomsAtom,
-  otherShapeAtomsAtom,
   isPanningAtom,
   baseShapesAtom,
   hoveredGuestIdAtom,
-  guestsAtom,
   stageScaleAtom,
   venueSpaceLockedAtom,
+  deleteSelectedShapeAtom,
 } from "../lib/atoms";
-import { PrimitiveAtom } from "jotai"; // Import atom types
-import { RESET } from "jotai/utils"; // Import RESET
+import { PrimitiveAtom, type Getter } from "jotai"; // Import atom types
+import { useAtomCallback } from "jotai/utils";
 import { ElementRect } from "./ElementRect"; // Import ElementRect
 import { TableCircle } from "./TableCircle"; // Import TableCircle
 import { Shape } from "../lib/atoms"; // Correct path
+import { isDeleteShortcut, isVenueSpace } from "../utils/venueUtils";
 import { Button } from "@/components/ui/button";
 import { ZoomIn, ZoomOut, Maximize } from "lucide-react";
 import {
@@ -32,7 +27,6 @@ import {
   TooltipContent,
   TooltipTrigger,
 } from "@/components/ui/tooltip";
-import { ChairCircle } from "./ChairCircle"; // Assuming ChairCircle exports the group ref or similar
 import { CanvasTipsOverlay } from "./CanvasTipsOverlay"; // <-- ADD THIS IMPORT
 
 // Define props if needed later
@@ -43,39 +37,13 @@ interface CanvasStageProps {
   // registerRef: (guestId: string | null, node: Konva.Group | null) => void;
 }
 
-// Type-safe atom renderer component
-const AtomRenderer: React.FC<{
-  shapeAtom: PrimitiveAtom<Shape>;
-  highlightedGuestId: string | null;
-  registerRef: (guestId: string | null, node: Konva.Group | null) => void; // Add prop
-}> = ({ shapeAtom, highlightedGuestId, registerRef }) => {
-  const shape = useAtomValue(shapeAtom);
-
-  if (shape.type === "venue") {
-    return <ElementRect key={`venue-${shape.id}`} shapeAtom={shapeAtom} />;
-  }
-
-  if (shape.type === "table") {
-    return (
-      <TableCircle
-        key={`table-${shape.id}`}
-        shapeAtom={shapeAtom}
-        highlightedGuestId={highlightedGuestId}
-        registerRef={registerRef} // Pass down
-      />
-    );
-  }
-
-  return null;
-};
-
 // Venue filter component
 const VenueElementRenderer: React.FC<{
   shapeAtom: PrimitiveAtom<Shape>;
 }> = ({ shapeAtom }) => {
   const shape = useAtomValue(shapeAtom);
 
-  if (shape.type !== "venue" || shape.title === "Venue Space") {
+  if (shape.type !== "venue" || isVenueSpace(shape)) {
     return null;
   }
 
@@ -91,17 +59,15 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
   const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
   const [stageInternalScale, setStageInternalScale] = useState(1); // Renamed to avoid conflict, used for local calculations
   const setGlobalStageScale = useSetAtom(stageScaleAtom); // Setter for the global atom
-  const [selectedShapeId, setSelectedShapeId] = useAtom(selectedShapeIdAtom);
+  const setSelectedShapeId = useSetAtom(selectedShapeIdAtom);
+  const deleteSelectedShape = useSetAtom(deleteSelectedShapeAtom);
   const [isPanning, setIsPanning] = useAtom(isPanningAtom);
   const [isAltPressed, setIsAltPressed] = useState(false);
-  const [isDeletePressed, setIsDeletePressed] = useState(false);
   const [isMouseDownOnStage, setIsMouseDownOnStage] = useState(false);
   const hoveredGuestId = useAtomValue(hoveredGuestIdAtom);
-  const guests = useAtomValue(guestsAtom);
-  const [initialFitDone, setInitialFitDone] = useState(false);
+  const { slug } = useParams<{ slug?: string }>();
+  const lastFitRef = useRef(""); // Venue and container size the view was last fitted to
   const isVenueLocked = useAtomValue(venueSpaceLockedAtom); // Get venue lock state
-
-  const setBaseShapes = useSetAtom(baseShapesAtom); // Get setter for base shapes
 
   // Ref map for chair groups, keyed by guestId
   const chairRefs = useRef<Record<string, Konva.Group>>({});
@@ -124,145 +90,122 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
 
   // Get the derived atom values
   const venueSpaceAtoms = useAtomValue(venueSpaceShapeAtomsAtom);
-  const baseShapes = useAtomValue(baseShapesAtom);
-
-  // Guest map for quick name lookup
-  const guestNameMap = useMemo(() => {
-    const map = new Map<string, string>();
-    guests.forEach((guest) => {
-      if (guest.id && guest.firstName && guest.lastName) {
-        map.set(guest.id, `${guest.firstName} ${guest.lastName}`);
-      } else if (guest.id && guest.firstName) {
-        map.set(guest.id, guest.firstName);
-      }
-    });
-    return map;
-  }, [guests]);
+  const hasShapes = useAtomValue(baseShapesAtom).length > 0;
 
   // Function to fit all content in view
-  const fitContentToView = useCallback(() => {
-    const stage = stageRef.current;
-    if (!stage) return;
+  // Reads shapes on call so its identity, and the effects using it, survive edits
+  const fitToView = useCallback(
+    (get: Getter) => {
+      const baseShapes = get(baseShapesAtom);
+      const stage = stageRef.current;
+      if (!stage) return;
 
-    // Skip if no shapes
-    if (baseShapes.length === 0) return;
+      // Skip if no shapes
+      if (baseShapes.length === 0) return;
 
-    // Calculate bounding box of all shapes
-    let minX = Infinity;
-    let minY = Infinity;
-    let maxX = -Infinity;
-    let maxY = -Infinity;
+      // Calculate bounding box of all shapes
+      let minX = Infinity;
+      let minY = Infinity;
+      let maxX = -Infinity;
+      let maxY = -Infinity;
 
-    // Check each shape to find the overall bounding box
-    baseShapes.forEach((shape) => {
-      if (shape.type === "venue") {
-        // For venue elements (rectangles)
-        const left = shape.x;
-        const top = shape.y;
-        const right = shape.x + shape.width;
-        const bottom = shape.y + shape.height;
+      // Check each shape to find the overall bounding box
+      baseShapes.forEach((shape) => {
+        if (shape.type === "venue") {
+          // For venue elements (rectangles)
+          const left = shape.x;
+          const top = shape.y;
+          const right = shape.x + shape.width;
+          const bottom = shape.y + shape.height;
 
-        minX = Math.min(minX, left);
-        minY = Math.min(minY, top);
-        maxX = Math.max(maxX, right);
-        maxY = Math.max(maxY, bottom);
-      } else if (shape.type === "table") {
-        // For tables (circles)
-        const left = shape.x - shape.radius;
-        const top = shape.y - shape.radius;
-        const right = shape.x + shape.radius;
-        const bottom = shape.y + shape.radius;
+          minX = Math.min(minX, left);
+          minY = Math.min(minY, top);
+          maxX = Math.max(maxX, right);
+          maxY = Math.max(maxY, bottom);
+        } else if (shape.type === "table") {
+          // For tables (circles)
+          const left = shape.x - shape.radius;
+          const top = shape.y - shape.radius;
+          const right = shape.x + shape.radius;
+          const bottom = shape.y + shape.radius;
 
-        minX = Math.min(minX, left);
-        minY = Math.min(minY, top);
-        maxX = Math.max(maxX, right);
-        maxY = Math.max(maxY, bottom);
-      }
-    });
+          minX = Math.min(minX, left);
+          minY = Math.min(minY, top);
+          maxX = Math.max(maxX, right);
+          maxY = Math.max(maxY, bottom);
+        }
+      });
 
-    // Add padding
-    const padding = 50;
-    minX -= padding;
-    minY -= padding;
-    maxX += padding;
-    maxY += padding;
+      // Add padding
+      const padding = 50;
+      minX -= padding;
+      minY -= padding;
+      maxX += padding;
+      maxY += padding;
 
-    // Calculate content dimensions
-    const contentWidth = maxX - minX;
-    const contentHeight = maxY - minY;
+      // Calculate content dimensions
+      const contentWidth = maxX - minX;
+      const contentHeight = maxY - minY;
 
-    // Calculate available viewport dimensions
-    const stageWidth = stage.width();
-    const stageHeight = stage.height();
+      // Calculate available viewport dimensions
+      const stageWidth = stage.width();
+      const stageHeight = stage.height();
 
-    // Calculate scale to fit content
-    const scaleX = stageWidth / contentWidth;
-    const scaleY = stageHeight / contentHeight;
-    const scale = Math.min(scaleX, scaleY, 1); // Don't zoom in beyond 100%
+      // Calculate scale to fit content
+      const scaleX = stageWidth / contentWidth;
+      const scaleY = stageHeight / contentHeight;
+      const scale = Math.min(scaleX, scaleY, 1); // Don't zoom in beyond 100%
 
-    // Calculate position to center content
-    const centerX = (minX + maxX) / 2;
-    const centerY = (minY + maxY) / 2;
+      // Calculate position to center content
+      const centerX = (minX + maxX) / 2;
+      const centerY = (minY + maxY) / 2;
 
-    const newPos = {
-      x: stageWidth / 2 - centerX * scale,
-      y: stageHeight / 2 - centerY * scale,
-    };
+      const newPos = {
+        x: stageWidth / 2 - centerX * scale,
+        y: stageHeight / 2 - centerY * scale,
+      };
 
-    // Apply new scale and position
-    setStageInternalScale(scale);
-    setGlobalStageScale(scale);
-    setStagePos(newPos);
-  }, [baseShapes, setGlobalStageScale]);
+      // Apply new scale and position
+      setStageInternalScale(scale);
+      setGlobalStageScale(scale);
+      setStagePos(newPos);
+    },
+    [setGlobalStageScale],
+  );
+  const fitContentToView = useAtomCallback(fitToView);
 
-  // Effect to fit content on initial load
-  useEffect(() => {
-    if (!initialFitDone && baseShapes.length > 0) {
-      // Wait a bit for the stage to be fully rendered
-      const timer = setTimeout(() => {
-        fitContentToView();
-        setInitialFitDone(true);
-      }, 300);
-      return () => clearTimeout(timer);
-    }
-  }, [baseShapes, initialFitDone, fitContentToView]);
-
-  // Effect to handle window resizing and set initial stage size
+  // Track the container size
   useEffect(() => {
     const containerElement = containerRef.current;
+    if (!containerElement) return;
     const updateSize = () => {
-      if (containerElement) {
-        const { clientWidth, clientHeight } = containerElement;
-        setStageSize({ width: clientWidth, height: clientHeight });
-        // Optional: Re-fit content after resize, maybe throttled/debounced
-        if (baseShapes.length > 0) {
-          // Delay the fit slightly to ensure dimensions have updated
-          setTimeout(() => fitContentToView(), 100);
-        }
-      }
+      const { clientWidth: width, clientHeight: height } = containerElement;
+      setStageSize((prev) =>
+        prev.width === width && prev.height === height
+          ? prev
+          : { width, height },
+      );
     };
 
-    // Initial size measurement
     updateSize();
+    const resizeObserver = new ResizeObserver(updateSize);
+    resizeObserver.observe(containerElement);
+    return () => resizeObserver.disconnect();
+  }, []);
 
-    // Use ResizeObserver for more efficient container resize detection
-    let resizeObserver: ResizeObserver | null = null;
-    if (containerElement) {
-      resizeObserver = new ResizeObserver(updateSize);
-      resizeObserver.observe(containerElement);
-    }
-
-    // Fallback: window resize listener (less performant but safer)
-    window.addEventListener("resize", updateSize);
-
-    return () => {
-      window.removeEventListener("resize", updateSize);
-      if (resizeObserver && containerElement) {
-        resizeObserver.unobserve(containerElement);
-      }
-    };
-    // Add fitContentToView and baseShapes.length as dependencies if re-fitting on resize
-  }, [fitContentToView, baseShapes.length]);
+  // Fit once per loaded venue and again when the container actually resizes, never on edits
+  useEffect(() => {
+    const { width, height } = stageSize;
+    const fitKey = `${slug}|${width}x${height}`;
+    if (!hasShapes || !width || !height || lastFitRef.current === fitKey)
+      return;
+    // Wait for the stage to render at its new size
+    const timer = setTimeout(() => {
+      lastFitRef.current = fitKey;
+      fitContentToView();
+    }, 100);
+    return () => clearTimeout(timer);
+  }, [slug, hasShapes, stageSize, fitContentToView]);
 
   // Effect to listen for key presses (Alt and Delete)
   useEffect(() => {
@@ -270,13 +213,8 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
       if (e.key === "Alt") {
         setIsAltPressed(true);
         e.preventDefault(); // Prevent browser menu focus
-      } else if (e.key === "Delete" && selectedShapeId) {
-        // Delete the selected shape when Delete key is pressed
-        setBaseShapes((prevShapes) =>
-          prevShapes.filter((shape) => shape.id !== selectedShapeId),
-        );
-        setSelectedShapeId(RESET);
-        e.preventDefault();
+      } else if (isDeleteShortcut(e)) {
+        if (deleteSelectedShape()) e.preventDefault();
       } else if (e.key === "0" && (e.ctrlKey || e.metaKey)) {
         // Ctrl+0 (or Cmd+0 on Mac) to fit content to view
         e.preventDefault();
@@ -302,7 +240,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [selectedShapeId, setBaseShapes, setSelectedShapeId, fitContentToView]);
+  }, [deleteSelectedShape, fitContentToView]);
 
   // Effect to update cursor styles based on interaction state
   useEffect(() => {
@@ -373,7 +311,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
     }
 
     // Original logic for when venue space is LOCKED:
-    setSelectedShapeId(RESET);
+    setSelectedShapeId(null);
 
     if (isAltPressed) {
       setIsPanning(true);
@@ -459,14 +397,13 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
           {/* Second layer: Tables and chairs (always on top) */}
           <Layer name="tables-layer">
             {shapeAtoms.map((shapeAtom) => (
-              <React.Fragment key={`table-check-${shapeAtom.toString()}`}>
-                {/* This will only render TableCircle if the atom is a table type */}
-                <AtomRenderer
-                  shapeAtom={shapeAtom}
-                  highlightedGuestId={hoveredGuestId}
-                  registerRef={registerChairRef} // Pass down register function
-                />
-              </React.Fragment>
+              // Renders nothing for shapes that are not tables
+              <TableCircle
+                key={`table-${shapeAtom.toString()}`}
+                shapeAtom={shapeAtom}
+                highlightedGuestId={hoveredGuestId}
+                registerRef={registerChairRef} // Pass down register function
+              />
             ))}
           </Layer>
 

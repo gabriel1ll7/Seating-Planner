@@ -368,10 +368,10 @@ export const Header: React.FC<HeaderProps> = ({
               <TooltipContent className="bg-card text-card-foreground border-border">
                 <p>
                   {saveStatus === "saved"
-                    ? "All changes are saved to localStorage"
+                    ? "All changes are saved"
                     : saveStatus === "saving"
                       ? "Saving changes..."
-                      : "Changes will be auto-saved soon"}
+                      : "Your latest changes are not on the server yet"}
                 </p>
               </TooltipContent>
             </Tooltip>

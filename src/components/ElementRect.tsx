@@ -13,6 +13,7 @@ import { PrimitiveAtom } from "jotai";
 import { VenueElement } from "../types/seatingChart";
 import { Shape } from "@/lib/atoms";
 import { useTheme } from "@/components/ThemeProvider";
+import { isVenueSpace as isVenueSpaceShape } from "@/utils/venueUtils";
 
 // Direct color values for light mode
 const LIGHT_COLORS = {
@@ -52,7 +53,7 @@ const ElementRectContent: React.FC<{
   const shapeRef = useRef<Konva.Group>(null);
   const trRef = useRef<Konva.Transformer>(null);
   const isSelected = shape.id === selectedShapeId;
-  const isVenueSpace = shape.title === "Venue Space";
+  const isVenueSpace = isVenueSpaceShape(shape);
   const { theme } = useTheme();
 
   // Choose colors based on theme
@@ -110,7 +111,7 @@ const ElementRectContent: React.FC<{
 
   const handleTransformEnd = (e: Konva.KonvaEventObject<Event>) => {
     // Transformation implies editing, should only happen if enabled
-    if (!editMode) return; 
+    if (!isResizeEnabled) return;
     const node = shapeRef.current;
     if (!node) return;
     const scaleX = node.scaleX();

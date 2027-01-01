@@ -3,9 +3,13 @@ CREATE TABLE IF NOT EXISTS venues (
     slug TEXT PRIMARY KEY,
     venue_data JSONB NOT NULL,
     hashed_pin TEXT NULL,
+    revision INTEGER NOT NULL DEFAULT 1,
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+
+-- Add the optimistic-locking revision to tables created before it existed
+ALTER TABLE venues ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1;
 
 -- Create or replace the trigger function to automatically update updated_at
 CREATE OR REPLACE FUNCTION trigger_set_timestamp()

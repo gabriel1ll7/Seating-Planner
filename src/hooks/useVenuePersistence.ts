@@ -1,9 +1,19 @@
-import { useEffect, useRef, useCallback } from "react";
-import { useAtom, useSetAtom, useAtomValue } from "jotai";
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useSyncExternalStore,
+} from "react";
+import { atom, useStore, type createStore } from "jotai";
+import { useQueryClient } from "@tanstack/react-query";
 import { useParams, useNavigate } from "react-router-dom";
-import { useDebouncedCallback } from "use-debounce";
-import { customAlphabet } from "nanoid";
-import { animals, furniture } from "@/lib/wordlists"; // Import word lists
+import {
+  normalizeVenueData,
+  recoverLegacyVenueData,
+  type Venue,
+  type VenueData,
+} from "@shared/types/venue";
 
 import {
   venueDataAtom,
@@ -13,441 +23,615 @@ import {
   tableCounterAtom,
   editModeAtom,
   venuePinAtom,
+  pinEntryAtom,
+  venueSpaceLockedAtom,
+  selectedShapeIdAtom,
+  hoveredGuestIdAtom,
+  hoveredTableIdAtom,
+  isDraggingAtom,
+  isPanningAtom,
+  modalStateAtom,
+  renameModalStateAtom,
 } from "@/lib/atoms"; // Use @ alias for src/
 import {
-  useVenueQuery,
-  useUpdateVenueMutation,
-  // validatePinOnServer // Will be imported from the correct path below
-  // useCreateVenueMutation // Uncomment if/when needed
-} from "./useVenueApi"; // Assuming hooks are in the same directory
-import { validatePinOnServer } from "@/lib/api/venues"; // Corrected import path
-import type { VenueData } from "@shared/types/venue";
-import type { UpdateVenuePayload } from "@/lib/api/venues"; // Added for specific payload type
+  VenueApiError,
+  createLocalSlug,
+  createVenue,
+  isVenueMissing,
+  updateVenue,
+  validatePinOnServer,
+} from "@/lib/api/venues";
+import { useVenueQuery, venueQueryKey } from "./useVenueApi";
 
-// --- New Slug Generation Function ---
-const generateClientSlug = (): string => {
-  const randomAnimal = animals[Math.floor(Math.random() * animals.length)];
-  const randomFurniture =
-    furniture[Math.floor(Math.random() * furniture.length)];
-  // Generate number between 100 and 999
-  const randomNumber = Math.floor(Math.random() * 900) + 100;
-  return `${randomAnimal}-${randomFurniture}-${randomNumber}`;
-};
+const SAVE_DELAY_MS = 2000;
 
 // --- PIN Generation Function ---
 const generateVenuePin = (): string => {
   return Math.floor(1000 + Math.random() * 9000).toString(); // 4-digit PIN
 };
 
-// --- localStorage Constants and Helper ---
+// --- Browser cache ---
 const LAST_VENUE_SLUG_KEY = "lastVenueSlug";
-const storage = {
-  // Venue data
-  getVenueDataKey: (slug: string | undefined | null) =>
-    slug ? `venue-${slug}-data` : null,
-  getVenueData: (slug: string | undefined | null): VenueData | null => {
-    const key = storage.getVenueDataKey(slug);
-    if (!key) return null;
-    try {
-      const item = localStorage.getItem(key);
-      return item ? JSON.parse(item) : null;
-    } catch (e) {
-      console.error("Error reading from localStorage", key, e);
-      // Optionally remove corrupted item
-      // localStorage.removeItem(key);
-      return null;
-    }
-  },
-  setVenueData: (slug: string | undefined | null, data: VenueData): void => {
-    const key = storage.getVenueDataKey(slug);
-    if (!key) return;
-    try {
-      localStorage.setItem(key, JSON.stringify(data));
-    } catch (e) {
-      console.error("Error writing to localStorage", key, e);
-      // Handle potential quota exceeded errors
-    }
-  },
-  // New helpers for last slug
-  getLastSlug: (): string | null => localStorage.getItem(LAST_VENUE_SLUG_KEY),
-  setLastSlug: (slug: string): void =>
-    localStorage.setItem(LAST_VENUE_SLUG_KEY, slug),
 
-  // PIN and Edit Mode storage
-  getPinKey: (slug: string) => `venue-${slug}-pin`,
-  getPin: (slug: string): string | null => localStorage.getItem(storage.getPinKey(slug)),
-  setPin: (slug: string, pin: string): void =>
-    localStorage.setItem(storage.getPinKey(slug), pin),
-  removePin: (slug: string): void =>
-    localStorage.removeItem(storage.getPinKey(slug)),
+interface CachedVenue {
+  venue_data: VenueData;
+  /** Server revision the data is based on; null if it never had one. */
+  revision: number | null;
+  /** True while the data holds edits the server has not confirmed. */
+  dirty: boolean;
+}
 
-  getEditModeKey: (slug: string) => `venue-${slug}-editMode`,
-  getEditModeStorage: (slug: string): boolean =>
-    localStorage.getItem(storage.getEditModeKey(slug)) === "true",
-  setEditModeStorage: (slug: string, enabled: boolean): void =>
-    localStorage.setItem(storage.getEditModeKey(slug), String(enabled)),
-  removeEditModeStorage: (slug: string): void =>
-    localStorage.removeItem(storage.getEditModeKey(slug)),
+/** Reading the `localStorage` property alone can throw when it is blocked. */
+const withStorage = <T>(access: (storage: Storage) => T, fallback: T): T => {
+  try {
+    return access(globalThis.localStorage);
+  } catch (error) {
+    console.error("Browser storage is not available:", error);
+    return fallback;
+  }
 };
-// ------------------------
 
-export const useVenuePersistence = () => {
-  const { slug } = useParams<{ slug?: string }>(); // Get slug from URL
-  const navigate = useNavigate();
+const cache = {
+  key: (slug: string) => `venue-${slug}-data`,
 
-  // Jotai state and setters
-  const [currentVenueData] = useAtom(venueDataAtom); // Read the derived atom for saving
-  const setShapes = useSetAtom(baseShapesAtom);
-  const setGuests = useSetAtom(guestsAtom);
-  const setEventTitle = useSetAtom(eventTitleAtom);
-  const setTableCounter = useSetAtom(tableCounterAtom);
-  const setEditMode = useSetAtom(editModeAtom);
-  const setVenuePin = useSetAtom(venuePinAtom);
-  const currentEditMode = useAtomValue(editModeAtom);
-  const [currentPin] = useAtom(venuePinAtom); // Use useAtom to get value, ignore setter
-
-  // React Query hooks for server interaction
-  const {
-    data: serverData,
-    isLoading: isLoadingFromServer, // isLoading is correct for useQuery
-    error: serverError,
-    isError: isServerError,
-    isSuccess: isServerLoadSuccess,
-  } = useVenueQuery(slug);
-
-  const {
-    mutate: updateVenueMutate,
-    status: updateStatus, // Get status ('idle', 'pending', 'success', 'error')
-    error: updateError, // Get potential error from mutation
-  } = useUpdateVenueMutation();
-
-  // Ref to track initial load status for the current slug
-  const isInitialLoadComplete = useRef<boolean>(false);
-  // Ref to store the slug for which the initial load completed
-  const loadedSlugRef = useRef<string | null>(null);
-  // Ref to track if the current venue's PIN needs to be synced with the backend
-  const pinNeedsSync = useRef<string | null>(null); // Stores the PIN that needs to be sent
-
-  // --- Load Logic Effect ---
-  useEffect(() => {
-    // Reset load status whenever the slug changes
-    isInitialLoadComplete.current = false;
-    loadedSlugRef.current = null;
-    pinNeedsSync.current = null; // Reset PIN sync status
-    setEditMode(false); // Default to view mode on slug change
-    setVenuePin(null);
-
-    if (!slug) {
-      // === No Slug: Check localStorage for last used slug ===
-      const lastSlug = storage.getLastSlug();
-      if (lastSlug) {
-          `Persistence Hook: No slug in URL, found last used slug '${lastSlug}', navigating...`,
-        );
-        navigate(`/${lastSlug}`, { replace: true });
-        // The hook will re-run with the actual slug now, triggering the 'else' block below
-      } else {
-        // === No Slug & No Last Slug: Generate New Venue ===
-          "Persistence Hook: No slug and no last slug found, generating new one...",
-        );
-        const newSlug = generateClientSlug();
-        const newPin = generateVenuePin(); // Generate PIN
-        const initialState: VenueData = {
-          shapes: [],
-          guests: [],
-          eventTitle: "My Event",
-          tableCounter: 1,
-        };
-
-        setShapes(initialState.shapes);
-        setGuests(initialState.guests);
-        setEventTitle(initialState.eventTitle);
-        setTableCounter(initialState.tableCounter);
-
-        storage.setVenueData(newSlug, initialState);
-        storage.setLastSlug(newSlug);
-        storage.setPin(newSlug, newPin); // Store PIN
-        storage.setEditModeStorage(newSlug, true); // Creator is in edit mode
-        pinNeedsSync.current = newPin; // Mark PIN for backend sync
-
-        setVenuePin(newPin); // Update Jotai atom for PIN display
-        setEditMode(true); // Update Jotai atom for edit mode
-
-        navigate(`/${newSlug}`, { replace: true });
-        isInitialLoadComplete.current = true;
-        loadedSlugRef.current = newSlug;
-      }
-    } else {
-      // === Slug Exists: Load Flow ===
-        `Persistence Hook: Attempting to load from localStorage for slug: ${slug}`,
-      );
-      const localData = storage.getVenueData(slug);
-      const localPin = storage.getPin(slug);
-      const localEditMode = storage.getEditModeStorage(slug);
-
-      if (localPin && localEditMode) {
-        setVenuePin(localPin);
-        setEditMode(true);
-      } else {
-        setEditMode(false); // Default to view-only if no local pin/edit status
-        setVenuePin(null);
-      }
-
-      if (localData) {
-        // 1. Found in localStorage
-          "Persistence Hook: Data found in localStorage, loading into Jotai.",
-        );
-        setShapes(localData.shapes);
-        setGuests(localData.guests);
-        setEventTitle(localData.eventTitle);
-        setTableCounter(localData.tableCounter);
-        storage.setLastSlug(slug); // Update last used slug
-        isInitialLoadComplete.current = true;
-        loadedSlugRef.current = slug;
-      } else {
-        // 2. Not in localStorage - useVenueQuery will be enabled and fetch
-          "Persistence Hook: No data in localStorage, waiting for server fetch...",
-        );
-        // Loading state will be handled based on useVenueQuery's isLoading
-        // Data will be loaded in the next effect block when serverData arrives
-      }
-    }
-    // Dependencies carefully chosen to run only when slug changes
-  }, [
-    slug,
-    navigate,
-    setShapes,
-    setGuests,
-    setEventTitle,
-    setTableCounter,
-    setEditMode,
-    setVenuePin,
-  ]);
-
-  // --- Effect to Handle Data Fetched From Server ---
-  useEffect(() => {
-    // Only process server data if we have a slug and the query was successful
-    // AND if the initial load from localStorage didn't already complete for this slug
-    // AND if a PIN doesn't need sync (server data shouldn't overwrite just-created client data with PIN)
-    if (
-      slug &&
-      isServerLoadSuccess &&
-      serverData &&
-      loadedSlugRef.current !== slug &&
-      !pinNeedsSync.current
-    ) {
-        "Persistence Hook: Server data received, updating Jotai and localStorage.",
-      );
-      const fetchedVenueData = serverData.venue_data;
-      // Update Jotai atoms
-      setShapes(fetchedVenueData.shapes);
-      setGuests(fetchedVenueData.guests);
-      setEventTitle(fetchedVenueData.eventTitle);
-      setTableCounter(fetchedVenueData.tableCounter);
-      // Cache fetched data locally
-      storage.setVenueData(slug, fetchedVenueData);
-      storage.setLastSlug(slug); // Update last used slug after successful fetch
-      isInitialLoadComplete.current = true; // Mark load as complete now
-      loadedSlugRef.current = slug;
-    } else if (slug && isServerError && loadedSlugRef.current !== slug) {
-      // Handle case where slug exists but no data on server (treat as new empty venue for this slug)
-      console.warn(
-        `Persistence Hook: Server fetch failed for slug ${slug}, treating as new. Error:`,
-        serverError,
-      );
-      const emptyState: VenueData = {
-        shapes: [],
-        guests: [],
-        eventTitle: "My Event",
-        tableCounter: 1,
-      };
-      setShapes(emptyState.shapes);
-      setGuests(emptyState.guests);
-      setEventTitle(emptyState.eventTitle);
-      setTableCounter(emptyState.tableCounter);
-      storage.setVenueData(slug, emptyState); // Cache empty state locally
-      storage.setLastSlug(slug); // Still set this slug as last used, even if empty
-      isInitialLoadComplete.current = true; // Mark load complete (as empty)
-      loadedSlugRef.current = slug;
-    }
-    // This effect depends on the server fetch results and the slug
-  }, [
-    slug,
-    serverData,
-    isServerLoadSuccess,
-    isServerError,
-    serverError,
-    setShapes,
-    setGuests,
-    setEventTitle,
-    setTableCounter,
-  ]);
-
-  // --- Save Logic ---
-  const debouncedServerUpdate = useDebouncedCallback(
-    (
-      slugToUpdate: string,
-      dataToUpdate: VenueData,
-      editMode: boolean, // Pass editMode state
-      pinToPotentiallySave: string | null, // Pass current PIN state
-    ) => {
-        `Persistence Hook: Debounced save triggered for slug: ${slugToUpdate}. Syncing to server...`,
-      );
-
-      const payload: UpdateVenuePayload = { venue_data: dataToUpdate };
-
-      // If in edit mode and a PIN exists, include it in the payload
-      if (editMode && pinToPotentiallySave) {
-        payload.pin = pinToPotentiallySave;
-          `Persistence Hook: Including current PIN in payload for slug ${slugToUpdate}`,
-        );
-        // Clear the initial sync flag if this save includes the pin that needed syncing
-        if (pinNeedsSync.current === pinToPotentiallySave) {
-            pinNeedsSync.current = null;
+  read: (slug: string): CachedVenue | null =>
+    withStorage((storage) => {
+      const raw = storage.getItem(cache.key(slug));
+      if (!raw) return null;
+      try {
+        const stored = JSON.parse(raw);
+        // Older versions stored the bare VenueData
+        const isLegacy = !stored?.venue_data;
+        const input = isLegacy ? stored : stored.venue_data;
+        const venue_data =
+          normalizeVenueData(input) ?? recoverLegacyVenueData(input);
+        if (venue_data) {
+          return {
+            venue_data,
+            revision: Number.isInteger(stored.revision)
+              ? stored.revision
+              : null,
+            // Only devices that held the PIN could have unsaved legacy edits
+            dirty: isLegacy
+              ? cache.readLegacyPin(slug) !== null
+              : stored.dirty !== false,
+          };
         }
-      } else {
+      } catch {
+        // Unparsable, handled like any other unreadable entry
       }
+      // The entry is about to be replaced, so keep a copy
+      storage.setItem(`${cache.key(slug)}-unreadable`, raw);
+      return null;
+    }, null),
 
-      updateVenueMutate(
-        { slug: slugToUpdate, data: payload },
-        {
-          onError: (error) => {
-            console.error(
-              "Persistence Hook: Failed to sync update to server:",
-              error,
-            );
-            // TODO: Add user feedback (e.g., toast notification)
-          },
-          onSuccess: (updatedVenue) => {
-              "Persistence Hook: Successfully synced update to server.",
-            );
-            if (payload.pin) {
-              // If PIN was part of this successful sync
-              pinNeedsSync.current = null; // Clear the flag
-                `Persistence Hook: PIN sync successful for ${slugToUpdate}, flag cleared.`,
-              );
-            }
-            storage.setLastSlug(slugToUpdate);
-          },
-        },
-      );
-    },
-    2000, // 2-second debounce interval
-  );
+  write: (slug: string, venue: CachedVenue): boolean =>
+    withStorage((storage) => {
+      storage.setItem(cache.key(slug), JSON.stringify(venue));
+      return true;
+    }, false),
 
-  // Effect to watch the derived venueDataAtom and trigger saves
-  useEffect(() => {
-    // Only save if: initial load for *this specific slug* is complete AND slug is valid
+  remove: (slug: string): void =>
+    withStorage((storage) => storage.removeItem(cache.key(slug)), undefined),
+
+  // Older versions stored the PIN. It is only read to move it into memory.
+  readLegacyPin: (slug: string): string | null =>
+    withStorage((storage) => {
+      const pin = storage.getItem(`venue-${slug}-pin`);
+      return pin && /^\d{4}$/.test(pin) ? pin : null;
+    }, null),
+
+  removeLegacyPin: (slug: string): void =>
+    withStorage((storage) => {
+      storage.removeItem(`venue-${slug}-pin`);
+      storage.removeItem(`venue-${slug}-editMode`);
+    }, undefined),
+
+  readLastSlug: (): string | null =>
+    withStorage((storage) => storage.getItem(LAST_VENUE_SLUG_KEY), null),
+
+  writeLastSlug: (slug: string): void =>
+    withStorage(
+      (storage) => storage.setItem(LAST_VENUE_SLUG_KEY, slug),
+      undefined,
+    ),
+};
+
+// --- Sync state ---
+export interface VenueSession {
+  slug: string;
+  data: VenueData | null;
+  /** Server revision `data` is based on. */
+  revision: number | null;
+  /** Latest venue received from the server. */
+  server: Venue | null;
+  /** Kept in memory only; null means view-only. */
+  pin: string | null;
+  /** The user has to note the PIN down, because nothing else keeps it. */
+  announcePin: boolean;
+  /** `data` holds edits the server has not confirmed. */
+  dirty: boolean;
+  /** The browser cache holds the latest `data`. */
+  stored: boolean;
+  scheduled: boolean;
+  saving: boolean;
+  /** The server has changes `data` is not based on. */
+  conflict: boolean;
+  /** The server has no venue for this slug. */
+  localOnly: boolean;
+  saveError: Error | null;
+}
+
+const NO_SESSION: VenueSession = {
+  slug: "",
+  data: null,
+  revision: null,
+  server: null,
+  pin: null,
+  announcePin: false,
+  dirty: false,
+  stored: true,
+  scheduled: false,
+  saving: false,
+  conflict: false,
+  localOnly: false,
+  saveError: null,
+};
+
+// Normalizing gives both sides the same fields in the same order
+const hasSameContent = (a: VenueData, b: VenueData): boolean =>
+  JSON.stringify(normalizeVenueData(a)) ===
+  JSON.stringify(normalizeVenueData(b));
+
+/**
+ * Holds one session per slug, so a save keeps the slug, PIN and revision it
+ * started with even after the user opens another venue. Only `save` writes to
+ * the server, and only an edit or an explicit user action leads to it.
+ */
+export class VenueSync {
+  private sessions = new Map<string, VenueSession>();
+  /** Local slugs that got a server slug when they were saved. */
+  private moved = new Map<string, string>();
+  private timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private listeners = new Set<() => void>();
+  private starting: Promise<string> | null = null;
+  private saveDelay: number;
+  onSaved: (venue: Venue) => void = () => {};
+
+  constructor(saveDelay = SAVE_DELAY_MS) {
+    this.saveDelay = saveDelay;
+  }
+
+  subscribe = (listener: () => void): (() => void) => {
+    this.listeners.add(listener);
+    return () => {
+      this.listeners.delete(listener);
+    };
+  };
+
+  get(slug: string): VenueSession {
+    return this.sessions.get(this.moved.get(slug) ?? slug) ?? NO_SESSION;
+  }
+
+  /** Loads the cached venue. The server copy arrives through `receive`. */
+  open(slug: string): void {
+    if (this.get(slug) !== NO_SESSION) return;
+    const cached = cache.read(slug);
+    const legacyPin = cache.readLegacyPin(slug);
+    // The stored PIN marks a legacy draft as dirty until that is written down
+    if (!cached || cache.write(slug, cached)) cache.removeLegacyPin(slug);
+    this.put({
+      ...NO_SESSION,
+      slug,
+      data: cached?.venue_data ?? null,
+      revision: cached?.revision ?? null,
+      dirty: cached?.dirty ?? false,
+      pin: legacyPin,
+      announcePin: legacyPin !== null,
+    });
+  }
+
+  /** Creates a venue, or a local draft if the server cannot. Returns its slug. */
+  start(): Promise<string> {
+    this.starting ??= this.createBlank().finally(() => {
+      this.starting = null;
+    });
+    return this.starting;
+  }
+
+  /** Applies a venue read from the server, without ever dropping a draft. */
+  receive(slug: string, venue: Venue): void {
+    const session = this.get(slug);
+    const isStale = venue.revision < (session.server?.revision ?? 0);
+    if (session === NO_SESSION || session.saving || isStale) return;
+
     if (
-      isInitialLoadComplete.current &&
-      loadedSlugRef.current === slug &&
-      slug
+      session.dirty &&
+      session.data &&
+      !hasSameContent(session.data, venue.venue_data)
     ) {
-        `Persistence Hook: Jotai state changed for ${slug}, saving to localStorage...`,
-      );
-      storage.setVenueData(slug, currentVenueData);
-      storage.setLastSlug(slug); // Update last used slug on local save
-      // Trigger debounced server update with current edit mode and PIN
-      debouncedServerUpdate(slug, currentVenueData, currentEditMode, currentPin);
+      this.update(slug, {
+        server: venue,
+        localOnly: false,
+        conflict: venue.revision !== session.revision,
+      });
+      return;
     }
-  }, [currentVenueData, slug, debouncedServerUpdate, currentEditMode, currentPin]); // Add currentPin back
+    // A draft in the cache of a clean session belongs to another tab
+    this.accept(slug, venue, session.dirty || !cache.read(slug)?.dirty);
+  }
 
-  // --- Reset Logic --- (Handler to be called from UI)
-  const handleResetVenue = useCallback(() => {
-    const newSlug = generateClientSlug();
-    const newPin = generateVenuePin(); // Generate new PIN
-    const initialState: VenueData = {
+  /** The server has no such venue: keep the local copy as an unsaved draft. */
+  missing(slug: string): void {
+    const session = this.get(slug);
+    if (!session.data || session.saving || session.localOnly) return;
+    if (session.slug !== slug) return; // The draft already has a server slug
+    this.cancelTimer(slug);
+    this.update(slug, {
+      localOnly: true,
+      dirty: true,
+      scheduled: false,
+      conflict: false,
+      revision: null,
+      server: null,
+      pin: session.pin ?? generateVenuePin(),
+    });
+    this.persist(slug);
+  }
+
+  /** Records a user edit and schedules one save for all edits in the interval. */
+  edit(slug: string, data: VenueData): void {
+    const session = this.get(slug);
+    if (!session.data || !session.pin || isSameState(session.data, data)) {
+      return;
+    }
+    const canSave =
+      session.revision !== null && !session.conflict && !session.localOnly;
+    this.update(slug, { data, dirty: true, scheduled: canSave });
+    this.persist(slug);
+    if (canSave) {
+      this.cancelTimer(session.slug);
+      this.timers.set(
+        session.slug,
+        setTimeout(() => void this.save(session.slug), this.saveDelay),
+      );
+    }
+  }
+
+  /** Enables editing. Any existing draft waits for an edit or explicit save. */
+  unlock(slug: string, pin: string): void {
+    this.update(slug, { pin, saveError: null });
+  }
+
+  /** Sends the latest draft. One request per slug runs at a time. */
+  async save(requestedSlug: string): Promise<void> {
+    const { slug, data, pin, dirty, saving, conflict, revision, localOnly } =
+      this.get(requestedSlug);
+    this.cancelTimer(slug);
+    if (
+      !data ||
+      !pin ||
+      !dirty ||
+      saving ||
+      conflict ||
+      (revision === null && !localOnly)
+    ) {
+      this.update(slug, { scheduled: false });
+      return;
+    }
+
+    this.update(slug, { scheduled: false, saving: true, saveError: null });
+    let venue: Venue;
+    try {
+      venue = localOnly
+        ? await createVenue({ pin, venue_data: data })
+        : await updateVenue(slug, {
+            pin,
+            venue_data: data,
+            expectedRevision: revision!,
+          });
+    } catch (error) {
+      this.saveFailed(slug, error);
+      return;
+    }
+
+    const latest = this.get(slug);
+    const hasNewerEdits = latest.data !== data;
+    if (localOnly) {
+      this.moved.set(slug, venue.slug);
+      this.sessions.delete(slug);
+    }
+    this.put({
+      ...latest,
+      slug: venue.slug,
+      revision: venue.revision,
+      server: venue,
+      saving: false,
+      localOnly: false,
+      dirty: hasNewerEdits,
+      announcePin: latest.announcePin || localOnly,
+    });
+    this.persist(venue.slug);
+    if (localOnly && this.get(venue.slug).stored) cache.remove(slug);
+    this.onSaved(venue);
+    if (hasNewerEdits && !this.timers.has(venue.slug)) {
+      await this.save(venue.slug);
+    }
+  }
+
+  /** Conflict recovery: save the draft on top of the server version. */
+  async keepDraft(slug: string): Promise<void> {
+    const { conflict, server } = this.get(slug);
+    if (!conflict || !server) return;
+    this.update(slug, { conflict: false, revision: server.revision });
+    this.persist(slug);
+    await this.save(slug);
+  }
+
+  /** Discards the draft for the server version. */
+  loadServerVersion(slug: string): void {
+    const { server, saving } = this.get(slug);
+    if (!server || saving) return;
+    this.cancelTimer(slug);
+    this.accept(slug, server);
+  }
+
+  private async createBlank(): Promise<string> {
+    const pin = generateVenuePin();
+    const data: VenueData = {
       shapes: [],
       guests: [],
       eventTitle: "My Event",
       tableCounter: 1,
     };
+    let session: VenueSession;
+    try {
+      const venue = await createVenue({ pin, venue_data: data });
+      session = {
+        ...NO_SESSION,
+        slug: venue.slug,
+        data: venue.venue_data,
+        revision: venue.revision,
+        server: venue,
+        pin,
+        announcePin: true,
+      };
+      this.onSaved(venue);
+    } catch (error) {
+      session = {
+        ...NO_SESSION,
+        slug: createLocalSlug(),
+        data,
+        pin,
+        dirty: true,
+        localOnly: true,
+        saveError: error instanceof Error ? error : new Error(String(error)),
+      };
+    }
+    this.put(session);
+    this.persist(session.slug);
+    return session.slug;
+  }
 
-    setShapes(initialState.shapes);
-    setGuests(initialState.guests);
-    setEventTitle(initialState.eventTitle);
-    setTableCounter(initialState.tableCounter);
+  private saveFailed(slug: string, error: unknown): void {
+    const status = error instanceof VenueApiError ? error.status : null;
+    this.update(slug, {
+      saving: false,
+      saveError: error instanceof Error ? error : new Error(String(error)),
+    });
+    if (error instanceof VenueApiError && error.current) {
+      this.update(slug, { server: null, saveError: null });
+      this.receive(slug, error.current);
+    } else if (status === 404) {
+      this.missing(slug);
+    } else if (status === 401 || status === 403) {
+      this.update(slug, { pin: null });
+    }
+  }
 
-    storage.setVenueData(newSlug, initialState);
-    storage.setLastSlug(newSlug);
-    storage.setPin(newSlug, newPin); // Store new PIN
-    storage.setEditModeStorage(newSlug, true); // Set edit mode for new venue
-    pinNeedsSync.current = newPin; // Mark PIN for backend sync
+  private accept(slug: string, venue: Venue, writeCache = true): void {
+    const { data } = this.get(slug);
+    this.update(slug, {
+      // Keep the current objects if nothing changed, so the canvas stays as is
+      data:
+        data && hasSameContent(data, venue.venue_data)
+          ? data
+          : venue.venue_data,
+      revision: venue.revision,
+      server: venue,
+      dirty: false,
+      scheduled: false,
+      conflict: false,
+      localOnly: false,
+      saveError: null,
+    });
+    if (writeCache) this.persist(slug);
+  }
 
-    setVenuePin(newPin); // Update Jotai atom
-    setEditMode(true); // Update Jotai atom
+  private persist(slug: string): void {
+    const session = this.get(slug);
+    if (!session.data) return;
+    const stored = cache.write(session.slug, {
+      venue_data: session.data,
+      revision: session.revision,
+      dirty: session.dirty,
+    });
+    if (stored !== session.stored) this.update(slug, { stored });
+  }
 
-    navigate(`/${newSlug}`, { replace: true });
-  }, [
-    navigate,
-    setShapes,
-    setGuests,
-    setEventTitle,
-    setTableCounter,
-    setEditMode,
-    setVenuePin,
-  ]);
+  private cancelTimer(slug: string): void {
+    clearTimeout(this.timers.get(slug));
+    this.timers.delete(slug);
+  }
 
-  // --- PIN Validation Logic ---
+  private update(slug: string, changes: Partial<VenueSession>): void {
+    const session = this.get(slug);
+    if (session !== NO_SESSION) this.put({ ...session, ...changes });
+  }
+
+  private put(session: VenueSession): void {
+    this.sessions.set(session.slug, session);
+    this.listeners.forEach((listener) => listener());
+  }
+}
+
+// --- Connection to the editor atoms ---
+const isSameState = (a: VenueData, b: VenueData): boolean =>
+  a.shapes === b.shapes &&
+  a.guests === b.guests &&
+  a.eventTitle === b.eventTitle &&
+  a.tableCounter === b.tableCounter;
+
+const clearTransientAtom = atom(null, (_get, set) => {
+  set(selectedShapeIdAtom, null);
+  set(hoveredGuestIdAtom, null);
+  set(hoveredTableIdAtom, null);
+  set(isDraggingAtom, false);
+  set(isPanningAtom, false);
+  set(modalStateAtom, { isOpen: false, chairId: null, guestId: null });
+  set(renameModalStateAtom, {
+    isOpen: false,
+    elementId: null,
+    currentTitle: null,
+  });
+});
+
+// One write, so subscribers never see a mix of two venues
+const replaceVenueAtom = atom(null, (_get, set, data: VenueData) => {
+  set(baseShapesAtom, data.shapes);
+  set(guestsAtom, data.guests);
+  set(eventTitleAtom, data.eventTitle);
+  set(tableCounterAtom, data.tableCounter);
+  set(clearTransientAtom);
+});
+
+/** Shows a venue in the editor and records its edits until disconnected. */
+export const connectVenue = (
+  sync: VenueSync,
+  store: ReturnType<typeof createStore>,
+  slug: string,
+): (() => void) => {
+  const show = () => {
+    const { data, pin } = sync.get(slug);
+    store.set(venuePinAtom, pin);
+    store.set(editModeAtom, pin !== null);
+    if (data && !isSameState(store.get(venueDataAtom), data)) {
+      store.set(replaceVenueAtom, data);
+    }
+  };
+
+  store.set(clearTransientAtom);
+  store.set(pinEntryAtom, "");
+  store.set(venueSpaceLockedAtom, false);
+  sync.open(slug);
+  show();
+  const stopShowing = sync.subscribe(show);
+  const stopRecording = store.sub(venueDataAtom, () =>
+    sync.edit(slug, store.get(venueDataAtom)),
+  );
+  return () => {
+    stopShowing();
+    stopRecording();
+  };
+};
+
+// Outlives the component, so pending saves finish after navigation
+const venueSync = new VenueSync();
+
+export const useVenuePersistence = () => {
+  const { slug } = useParams<{ slug?: string }>(); // Get slug from URL
+  const navigate = useNavigate();
+  const store = useStore();
+  const queryClient = useQueryClient();
+  const session = useSyncExternalStore(venueSync.subscribe, () =>
+    venueSync.get(slug ?? ""),
+  );
+  const { data: serverVenue, error: loadError, refetch } = useVenueQuery(slug);
+  const hasData = session.data !== null;
+  const isMissing = isVenueMissing(loadError);
+
+  const currentSlug = useRef(slug);
+  useLayoutEffect(() => {
+    currentSlug.current = slug;
+    if (slug) return connectVenue(venueSync, store, slug);
+  }, [slug, store]);
+
+  useEffect(() => {
+    venueSync.onSaved = (venue) =>
+      queryClient.setQueryData<Venue>(venueQueryKey(venue.slug), venue);
+  }, [queryClient]);
+
+  useEffect(() => {
+    if (slug && serverVenue?.slug === slug) {
+      venueSync.receive(slug, serverVenue);
+    }
+  }, [slug, serverVenue]);
+
+  useEffect(() => {
+    if (slug && isMissing) venueSync.missing(slug);
+  }, [slug, isMissing]);
+
+  useEffect(() => {
+    if (!slug || !hasData) return;
+    cache.writeLastSlug(session.slug);
+    // A local draft got its server slug
+    if (session.slug !== slug) navigate(`/${session.slug}`, { replace: true });
+  }, [slug, hasData, session.slug, navigate]);
+
+  // Opens the new venue once it exists; until then the current one stays as is
+  const handleResetVenue = useCallback(async () => {
+    const startedFrom = currentSlug.current;
+    const newSlug = await venueSync.start();
+    if (currentSlug.current === startedFrom) {
+      navigate(`/${newSlug}`, { replace: true });
+    }
+  }, [navigate]);
+
+  useEffect(() => {
+    if (slug) return;
+    const lastSlug = cache.readLastSlug();
+    if (lastSlug) navigate(`/${lastSlug}`, { replace: true });
+    else void handleResetVenue();
+  }, [slug, navigate, handleResetVenue]);
+
   const attemptUnlock = useCallback(
     async (
       pinAttempt: string,
     ): Promise<{ success: boolean; message?: string }> => {
-      if (!slug) {
-        console.error("Attempted to unlock without a slug.");
-        return { success: false, message: "No venue loaded." };
-      }
-      try {
-          `Persistence Hook: Attempting PIN validation for slug ${slug}`,
-        );
-        const validationResult = await validatePinOnServer(slug, pinAttempt);
-        if (validationResult.success) {
-            `Persistence Hook: PIN validation successful for ${slug}`,
-          );
-          storage.setPin(slug, pinAttempt); // Store the successfully validated PIN
-          storage.setEditModeStorage(slug, true);
-          setVenuePin(pinAttempt);
-          setEditMode(true);
-          return { success: true };
-        } else {
-          console.warn(
-            `Persistence Hook: PIN validation failed for ${slug}: ${validationResult.message}`,
-          );
-          setEditMode(false); // Ensure still in view mode
-          return {
-            success: false,
-            message: validationResult.message || "Invalid PIN.",
-          };
-        }
-      } catch (error) {
-        console.error(
-          `Persistence Hook: Error during PIN validation for ${slug}:`,
-          error,
-        );
-        setEditMode(false); // Ensure still in view mode on error
-        // Check if error is an instance of Error before accessing message
-        const errorMessage = error instanceof Error ? error.message : "An error occurred during PIN validation.";
-        return {
-          success: false,
-          message: errorMessage,
-        };
-      }
+      if (!slug) return { success: false, message: "No venue loaded." };
+      const result = await validatePinOnServer(slug, pinAttempt);
+      if (result.success) venueSync.unlock(slug, pinAttempt);
+      return result;
     },
-    [slug, setEditMode, setVenuePin],
+    [slug],
   );
 
-  // --- Return Values ---
-  // Determine a unified loading state
-  const isLoading = !isInitialLoadComplete.current && isLoadingFromServer;
-  const isSaving = updateStatus === "pending"; // Check status for saving state
+  const retrySave = useCallback(() => {
+    if (!slug) return;
+    const { revision, localOnly } = venueSync.get(slug);
+    // A draft without a base revision has to be compared with the server first
+    if (revision === null && !localOnly) void refetch();
+    else void venueSync.save(slug);
+  }, [slug, refetch]);
+
+  const keepDraft = useCallback(() => {
+    if (slug) void venueSync.keepDraft(slug);
+  }, [slug]);
+
+  const loadServerVersion = useCallback(() => {
+    if (slug) venueSync.loadServerVersion(slug);
+  }, [slug]);
 
   return {
-    isLoading,
-    isSaving,
-    currentSlug: slug,
+    session,
+    isLoading: !hasData && !loadError,
+    isMissing,
+    loadError,
+    retryLoad: refetch,
     handleResetVenue,
-    serverError: serverError, // Expose server error from query for UI handling
-    updateError: updateError, // Expose server error from mutation
-    editMode: currentEditMode,
     attemptUnlock,
+    retrySave,
+    keepDraft,
+    loadServerVersion,
   };
 };

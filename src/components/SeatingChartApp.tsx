@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState, useCallback } from "react";
 import { Sidebar } from "./Sidebar";
 import { Header, type SaveStatus } from "./Header";
 import { useToast } from "@/components/ui/use-toast";
+import { Button } from "@/components/ui/button";
 import { CanvasStage } from "./CanvasStage";
 import { useAtom, useSetAtom, useAtomValue } from "jotai";
 import {
@@ -48,14 +49,19 @@ const useMediaQuery = (query: string) => {
 export const SeatingChartApp = () => {
   const { toast } = useToast();
   const {
+    session,
     isLoading,
-    isSaving,
+    isMissing,
+    loadError,
+    retryLoad,
     handleResetVenue,
-    serverError,
-    updateError,
-    editMode,
     attemptUnlock,
+    retrySave,
+    keepDraft,
+    loadServerVersion,
   } = useVenuePersistence();
+  const { saveError, announcePin, pin } = session;
+  const editMode = pin !== null;
 
   const [isSheetOpen, setIsSheetOpen] = useState(false);
   const isDesktop = useMediaQuery("(min-width: 1024px)");
@@ -67,10 +73,10 @@ export const SeatingChartApp = () => {
   }, [isDesktop, isSheetOpen]);
 
   const saveStatus: SaveStatus = useMemo(() => {
-    if (isSaving) return "saving";
-    if (updateError) return "unsaved";
+    if (session.saving) return "saving";
+    if (session.dirty) return "unsaved";
     return "saved";
-  }, [isSaving, updateError]);
+  }, [session.saving, session.dirty]);
 
   const setBaseShapes = useSetAtom(baseShapesAtom);
   const setGuests = useSetAtom(guestsAtom);
@@ -93,27 +99,37 @@ export const SeatingChartApp = () => {
   );
 
   useEffect(() => {
-    if (serverError) {
+    if (loadError && !isMissing) {
       toast({
         title: "Error Loading Venue",
         description:
-          serverError.message || "Could not load venue data from server.",
+          loadError.message || "Could not load venue data from server.",
         variant: "destructive",
       });
     }
-  }, [serverError, toast]);
+  }, [loadError, isMissing, toast]);
 
   useEffect(() => {
-    if (updateError) {
+    if (saveError) {
       toast({
         title: "Error Saving Venue",
         description:
-          (updateError as Error).message ||
-          "Could not save venue data to server.",
+          saveError.message || "Could not save venue data to server.",
         variant: "destructive",
       });
     }
-  }, [updateError, toast]);
+  }, [saveError, toast]);
+
+  useEffect(() => {
+    if (announcePin && pin) {
+      toast({
+        title: `Your PIN is ${pin}`,
+        description:
+          "Write it down. You need it to edit this venue after you reload the page.",
+        duration: 15000,
+      });
+    }
+  }, [announcePin, pin, toast]);
 
   const handleReset = useCallback(() => {
     if (
@@ -121,13 +137,19 @@ export const SeatingChartApp = () => {
         "Are you sure you want to clear the canvas and start a new venue?",
       )
     ) {
-      handleResetVenue();
-      toast({
-        title: "New Venue Created",
-        description: "Started a fresh seating chart.",
-      });
+      void handleResetVenue();
     }
-  }, [handleResetVenue, toast]);
+  }, [handleResetVenue]);
+
+  const handleLoadServerVersion = () => {
+    if (
+      window.confirm(
+        "Load the server version? This discards your unsaved changes.",
+      )
+    ) {
+      loadServerVersion();
+    }
+  };
 
   const handleAddTable = () => {
     if (editMode === false) {
@@ -285,6 +307,37 @@ export const SeatingChartApp = () => {
     );
   }
 
+  if (!session.data) {
+    return (
+      <div className="flex flex-col items-center justify-center gap-4 h-screen p-8 text-center">
+        <p role="alert">
+          {isMissing
+            ? "This venue does not exist."
+            : "This venue could not be loaded. Check your connection and try again."}
+        </p>
+        <div className="flex flex-wrap justify-center gap-2">
+          <Button variant="outline" onClick={() => void retryLoad()}>
+            Try again
+          </Button>
+          <Button onClick={() => void handleResetVenue()}>
+            Create a new venue
+          </Button>
+        </div>
+      </div>
+    );
+  }
+
+  const draftLocation = session.stored
+    ? "They are kept on this device."
+    : "This browser cannot store them, so keep this page open.";
+  const draftReason = session.localOnly
+    ? "This venue is not on the server yet. "
+    : session.conflict
+      ? "This venue was changed somewhere else. "
+      : "";
+  // Edits that are about to be saved automatically need no action
+  const needsAction = session.dirty && !session.saving && !session.scheduled;
+
   return (
     <div className="flex flex-col h-screen overflow-hidden">
       <Header
@@ -302,6 +355,34 @@ export const SeatingChartApp = () => {
         isMobileSidebarOpen={isSheetOpen}
         attemptUnlock={attemptUnlock}
       />
+      {needsAction && (
+        <div
+          role={session.conflict ? "alert" : "status"}
+          className="flex flex-wrap items-center justify-center gap-3 border-b border-border/40 bg-secondary/20 px-4 py-2 text-sm text-foreground"
+        >
+          <p>
+            {draftReason}You have unsaved changes. {draftLocation}
+            {!editMode && " Enter the PIN to save them."}
+          </p>
+          {session.server && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={handleLoadServerVersion}
+            >
+              Load server version
+            </Button>
+          )}
+          {editMode && (
+            <Button
+              size="sm"
+              onClick={session.conflict ? keepDraft : retrySave}
+            >
+              {session.conflict ? "Keep my version" : "Save now"}
+            </Button>
+          )}
+        </div>
+      )}
       <div className="flex flex-1 overflow-hidden">
         {isDesktop ? (
           <Sidebar

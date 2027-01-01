@@ -10,6 +10,7 @@
     "build": "vite build",
     "build:backend": "cd server && bun run build",
     "build:dev": "vite build --mode development",
+    "typecheck": "tsc -p tsconfig.app.json && tsc -p tsconfig.node.json && cd server && bun run typecheck",
     "lint": "eslint .",
     "format": "prettier --write . --ignore-path .gitignore",
     "preview": "vite preview",

@@ -1,57 +1,29 @@
-FROM oven/bun:latest as base
+FROM oven/bun:1.4.0-slim AS base
+WORKDIR /app
 
+# --- Builder: frontend build, devDependencies included (NODE_ENV unset) ---
+FROM base AS builder
+COPY package.json bun.lockb ./
+RUN bun install --frozen-lockfile
+COPY tsconfig.json tsconfig.app.json tsconfig.node.json ./
+COPY vite.config.ts tailwind.config.ts postcss.config.js components.json index.html ./
+COPY src ./src
+COPY shared ./shared
+COPY public ./public
+RUN bun run build
+
+# --- Runner: server production dependencies, server + shared source, built assets ---
+FROM base AS runner
 ENV NODE_ENV=production
 ENV PORT=8080
-ENV HOSTNAME=0.0.0.0
+ENV HOST=0.0.0.0
 
-WORKDIR /app
-
-# --- Dependencies Stage ---
-FROM base AS deps
-WORKDIR /app
-COPY bun.lockb .
-COPY package.json .
-COPY server/package.json ./server/
-RUN bun install --frozen-lockfile --all # Ensure all workspace dependencies are installed for build steps
-
-# --- Builder Stage (Frontend Build Only) ---
-FROM base AS builder
-WORKDIR /app
-# Copy only necessary files for the frontend build
-COPY --from=deps /app/node_modules ./node_modules
-COPY package.json bun.lockb ./
-COPY tsconfig.json tsconfig.app.json tsconfig.node.json ./
-COPY vite.config.ts tailwind.config.ts postcss.config.js ./
-COPY index.html ./
-COPY src ./src
-COPY public ./public
-COPY components.json ./components.json
-# If shared types/code are DIRECTLY imported by frontend build (not as a workspace dep resolved via node_modules), copy it too:
-# COPY shared ./shared
-RUN bun run build # Build frontend
-
-# --- Runner Stage ---
-FROM base AS runner
-WORKDIR /app
-ENV NODE_ENV=production
-
-# Install production dependencies for the root project (if any)
-COPY package.json bun.lockb ./
-RUN bun install --production --frozen-lockfile # Uses root package.json & bun.lockb
-
-# Install production dependencies for the server
 COPY server/package.json server/bun.lockb ./server/
-WORKDIR /app/server
-RUN bun install --production --frozen-lockfile # Uses server/package.json & server/bun.lockb
-WORKDIR /app # Reset WORKDIR to /app for subsequent COPY and CMD
-
-# Copy necessary source code for backend runtime
-COPY server ./server
+RUN cd server && bun install --production --frozen-lockfile
+COPY server/tsconfig.json ./server/
+COPY server/src ./server/src
 COPY shared ./shared
-
-# Copy built frontend assets from builder stage
 COPY --from=builder /app/dist ./public_html
 
 EXPOSE 8080
-# Use array form for CMD and ensure server entry point is correct
 CMD ["bun", "run", "server/src/index.ts"]

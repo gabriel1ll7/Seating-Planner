@@ -4,11 +4,11 @@ import Konva from "konva";
 import { useAtom, useAtomValue, useSetAtom } from "jotai";
 import {
   selectedShapeIdAtom,
-  guestsAtom,
+  guestsByChairAtom,
+  changeTableCapacityAtom,
   isPanningAtom,
   isDraggingAtom,
   hoveredTableIdAtom,
-  venueSpaceLockedAtom,
   editModeAtom
 } from "@/lib/atoms";
 import { PrimitiveAtom } from "jotai";
@@ -17,6 +17,12 @@ import { Shape } from "@/lib/atoms";
 import { ChairCircle } from "./ChairCircle";
 import { useTheme } from "@/components/ThemeProvider";
 import { useToast } from "@/components/ui/use-toast";
+import {
+  MAX_TABLE_CAPACITY,
+  MIN_TABLE_CAPACITY,
+  chairIdFor,
+} from "@shared/types/venue";
+import { squareBox } from "@/utils/venueUtils";
 
 interface TableCircleProps {
   shapeAtom: PrimitiveAtom<Shape>;
@@ -24,8 +30,6 @@ interface TableCircleProps {
   registerRef: (guestId: string | null, node: Konva.Group | null) => void;
 }
 
-const MIN_CAPACITY = 6;
-const MAX_CAPACITY = 12;
 const CHAIR_RADIUS = 8;
 const PADDING = 5;
 const MIN_TABLE_RADIUS = 30;
@@ -87,10 +91,10 @@ const TableCircleContent: React.FC<{
   const [shape, setShape] = useAtom(shapeAtom);
   const [selectedShapeId, setSelectedShapeId] = useAtom(selectedShapeIdAtom);
   const currentlyHoveredTableId = useAtomValue(hoveredTableIdAtom);
-  const guests = useAtomValue(guestsAtom);
+  const guestsByChair = useAtomValue(guestsByChairAtom);
+  const changeCapacity = useSetAtom(changeTableCapacityAtom);
   const isPanning = useAtomValue(isPanningAtom);
   const setIsDragging = useSetAtom(isDraggingAtom);
-  const currentVenueLockState = useAtomValue(venueSpaceLockedAtom);
   const editMode = useAtomValue(editModeAtom);
   const shapeRef = useRef<Konva.Group>(null);
   const trRef = useRef<Konva.Transformer>(null);
@@ -144,40 +148,6 @@ const TableCircleContent: React.FC<{
     return positions;
   }, [shape.capacity, shape.radius]);
 
-  // Guest lookup map
-  const guestMap = useMemo(() => {
-    const map = new Map<string, string>();
-    guests.forEach((guest) => {
-      map.set(`${guest.tableId}---${guest.chairIndex}`, guest.id);
-    });
-    return map;
-  }, [guests]);
-
-  // Count occupied seats at this table
-  const occupiedSeatCount = useMemo(() => {
-    let count = 0;
-    for (let i = 0; i < shape.capacity; i++) {
-      if (guestMap.has(`${shape.id}---${i}`)) {
-        count++;
-      }
-    }
-    return count;
-  }, [shape.id, shape.capacity, guestMap]);
-
-  // Find the highest occupied chair index (to prevent reducing capacity below this)
-  const highestOccupiedChairIndex = useMemo(() => {
-    let highest = -1;
-
-    // Check which chairs are occupied
-    for (let i = 0; i < shape.capacity; i++) {
-      if (guestMap.has(`${shape.id}---${i}`)) {
-        highest = Math.max(highest, i);
-      }
-    }
-
-    return highest;
-  }, [shape.id, shape.capacity, guestMap]);
-
   const handleSelect = () => {
     // Allow selection only when in edit mode
     if (!editMode) {
@@ -227,43 +197,26 @@ const TableCircleContent: React.FC<{
     });
   };
 
-  const handleCapacityChange = (change: number) => {
+  const handleCapacityChange = (change: 1 | -1) => {
     if (!editMode) {
       // Optionally show a toast here if desired
       return;
     }
     // For animation effect
-    if (change < 0) {
-      // Prevent reducing capacity below the number of occupied chairs
-      const minimumRequiredCapacity = highestOccupiedChairIndex + 1;
-      if (shape.capacity + change < minimumRequiredCapacity) {
-        setIsMinusPressed(true);
-        setTimeout(() => setIsMinusPressed(false), 200);
+    const setIsPressed = change < 0 ? setIsMinusPressed : setIsPlusPressed;
+    setIsPressed(true);
+    setTimeout(() => setIsPressed(false), 200);
 
-        // Show toast notification
-        toast({
-          title: "Cannot Reduce Capacity",
-          description: `Please remove guests from seats ${minimumRequiredCapacity} to ${shape.capacity} first.`,
-          variant: "destructive",
-        });
-        return;
-      }
-
-      setIsMinusPressed(true);
-      setTimeout(() => setIsMinusPressed(false), 200);
-    } else {
-      setIsPlusPressed(true);
-      setTimeout(() => setIsPlusPressed(false), 200);
+    const displaced = changeCapacity(shape.id, change);
+    if (displaced.length > 0) {
+      const names = displaced
+        .map((g) => `${g.firstName} ${g.lastName}`.trim())
+        .join(", ");
+      toast({
+        title: "Seat Removed",
+        description: `Moved to Unassigned Guests: ${names}.`,
+      });
     }
-
-    setShape((prev) => {
-      const newCapacity = prev.capacity + change;
-      const clampedCapacity = Math.max(
-        MIN_CAPACITY,
-        Math.min(newCapacity, MAX_CAPACITY),
-      );
-      return { ...prev, capacity: clampedCapacity };
-    });
   };
 
   // Handle button hover effects
@@ -362,7 +315,8 @@ const TableCircleContent: React.FC<{
 
         {/* Chairs */}
         {chairPositions.map((pos, index) => {
-          const guestId = guestMap.get(`${shape.id}---${index}`) || null;
+          const guestId =
+            guestsByChair.get(chairIdFor(shape.id, index))?.id ?? null;
 
           return (
             <ChairCircle
@@ -423,7 +377,7 @@ const TableCircleContent: React.FC<{
             y={0}
             onClick={() => handleCapacityChange(-1)}
             onTap={() => handleCapacityChange(-1)}
-            opacity={shape.capacity > MIN_CAPACITY ? 1 : 0.5}
+            opacity={shape.capacity > MIN_TABLE_CAPACITY ? 1 : 0.5}
             onMouseEnter={handleMinusMouseEnter}
             onMouseLeave={handleMinusMouseLeave}
             scaleX={isMinusPressed ? 0.9 : 1}
@@ -468,7 +422,7 @@ const TableCircleContent: React.FC<{
             // Only allow capacity change if in edit mode
             onClick={editMode ? () => handleCapacityChange(1) : undefined}
             onTap={editMode ? () => handleCapacityChange(1) : undefined}
-            opacity={shape.capacity < MAX_CAPACITY ? 1 : 0.5}
+            opacity={shape.capacity < MAX_TABLE_CAPACITY ? 1 : 0.5}
             onMouseEnter={handlePlusMouseEnter}
             onMouseLeave={handlePlusMouseLeave}
             scaleX={isPlusPressed ? 0.9 : 1}
@@ -511,11 +465,7 @@ const TableCircleContent: React.FC<{
       {isSelected && editMode && (
         <Transformer
           ref={trRef}
-          boundBoxFunc={(oldBox, newBox) => {
-            const newRadius = Math.max(newBox.width, newBox.height) / 2;
-            if (newRadius < 10) return oldBox;
-            return { ...oldBox, width: newRadius * 2, height: newRadius * 2 };
-          }}
+          boundBoxFunc={squareBox}
           enabledAnchors={[
             "top-left",
             "top-right",
