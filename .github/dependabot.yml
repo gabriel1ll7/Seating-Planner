@@ -4,10 +4,55 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    ignore:
+      # Stay on React 18; react-konva's major follows React's.
+      - dependency-name: "react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/react-dom"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "react-konva"
+        update-types: ["version-update:semver-major"]
+      # Stay on Vite 6 and its matching React SWC plugin major.
+      - dependency-name: "vite"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@vitejs/plugin-react-swc"
+        update-types: ["version-update:semver-major"]
+      # Stay on Tailwind 3.
+      - dependency-name: "tailwindcss"
+        update-types: ["version-update:semver-major"]
+      # Stay on React Router 6.
+      - dependency-name: "react-router-dom"
+        update-types: ["version-update:semver-major"]
+      # Toolchain and canvas majors are compatibility pins; upgrade deliberately.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "eslint"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@eslint/js"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "konva"
+        update-types: ["version-update:semver-major"]
+      # 6.1.7 breaks tsc at src/App.tsx:37.
+      - dependency-name: "react-error-boundary"
+        versions: [">=6.1.0"]
   - package-ecosystem: "bun"
     directory: "/server"
     schedule:
       interval: "weekly"
+    ignore:
+      # Server compatibility pins: TypeScript and Express stack majors are upgraded deliberately.
+      - dependency-name: "typescript"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "@types/express"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "express-rate-limit"
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
