@@ -6,6 +6,8 @@ import rateLimit from "express-rate-limit";
 import db from "../db.js";
 import asyncHandler from "../utils/asyncHandler.js";
 import {
+  isEditCredential,
+  isEditKey,
   normalizeVenueData,
   recoverLegacyVenueData,
 } from "../../../shared/types/venue.js";
@@ -27,6 +29,8 @@ const router = Router();
 const nanoid = customAlphabet("abcdefghijklmnopqrstuvwxyz0123456789", 10);
 
 const MAX_SLUG_RETRIES = 5;
+const INVALID_CREDENTIAL =
+  "pin must be a 22-character edit key or a 4-digit PIN.";
 const MAX_REVISION = 2_147_483_647; // PostgreSQL INTEGER
 
 // Also matches "animal-furniture-123" slugs of venues created by older clients
@@ -35,26 +39,15 @@ const isSlug = (value: unknown): value is string =>
   value.length <= 64 &&
   /^[a-z0-9]{10}$|^[a-z]+-[a-z]+-\d{3}$/.test(value);
 
-const isPin = (value: unknown): value is string =>
-  typeof value === "string" && /^\d{4}$/.test(value);
-
 const isRevision = (value: unknown): value is number =>
   typeof value === "number" &&
   Number.isInteger(value) &&
   value >= 1 &&
   value <= MAX_REVISION;
 
-// On Fly.io every socket comes from the proxy, which sets Fly-Client-IP itself.
-// Elsewhere that header is client-controlled, so it is ignored.
-const clientKey = (req: Request): string =>
-  (process.env.FLY_APP_NAME && req.get("fly-client-ip")) ||
-  req.ip ||
-  "unknown";
-
 const createLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 20,
-  keyGenerator: clientKey,
   message: {
     message: "Too many venues created, please try again after 15 minutes.",
   },
@@ -66,7 +59,6 @@ const createLimiter = rateLimit({
 const pinLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   max: 10,
-  keyGenerator: clientKey,
   skipSuccessfulRequests: true,
   requestWasSuccessful: (_req, res) => res.statusCode !== 403,
   message: {
@@ -130,15 +122,15 @@ const authorizePin = async (
 
 /**
  * POST /api/venues
- * Creates a PIN-protected venue with a unique slug.
+ * Creates a venue with a unique slug, protected by a 22-character edit key.
  */
 router.post(
   "/",
   createLimiter,
   asyncHandler(async (req: Request, res: Response) => {
     const { pin, venue_data } = req.body ?? {};
-    if (!isPin(pin)) {
-      res.status(400).json({ message: "PIN must be a 4-digit string." });
+    if (!isEditKey(pin)) {
+      res.status(400).json({ message: "pin must be a 22-character edit key." });
       return;
     }
     const initialVenueData: VenueData | null =
@@ -210,8 +202,8 @@ router.put(
       res.status(400).json({ message: "Invalid slug format." });
       return;
     }
-    if (!isPin(pin)) {
-      res.status(400).json({ message: "PIN must be a 4-digit string." });
+    if (!isEditCredential(pin)) {
+      res.status(400).json({ message: INVALID_CREDENTIAL });
       return;
     }
     const currentRevision = expectedRevision ?? revision;
@@ -264,8 +256,8 @@ router.post(
       res.status(400).json({ message: "Invalid slug format." });
       return;
     }
-    if (!isPin(pin)) {
-      res.status(400).json({ message: "PIN must be a 4-digit string." });
+    if (!isEditCredential(pin)) {
+      res.status(400).json({ message: INVALID_CREDENTIAL });
       return;
     }
 

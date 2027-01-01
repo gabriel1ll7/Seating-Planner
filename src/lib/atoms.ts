@@ -1,5 +1,6 @@
 import { atom } from "jotai";
 import { splitAtom, atomWithReset } from "jotai/utils";
+import { nanoid } from "nanoid";
 import { Table, VenueElement, Guest } from "../types/seatingChart";
 import {
   MAX_TABLE_CAPACITY,
@@ -107,6 +108,94 @@ export const venueDataAtom = atom<VenueData>(
   // You modify the base atoms (baseShapesAtom, guestsAtom, etc.) and this atom's value updates.
 );
 
+// --- Undo History ---
+const HISTORY_LIMIT = 50;
+
+interface EditHistory {
+  past: VenueData[];
+  /** Last state the history knows, so undo and redo are not recorded as edits. */
+  present: VenueData;
+  future: VenueData[];
+}
+
+export const historyAtom = atom({
+  past: [],
+  present: null,
+  future: [],
+} as EditHistory);
+
+export const canUndoAtom = atom(
+  (get) => get(editModeAtom) && get(historyAtom).past.length > 0,
+);
+export const canRedoAtom = atom(
+  (get) => get(editModeAtom) && get(historyAtom).future.length > 0,
+);
+
+// One write, so subscribers never see a mix of two states
+const showVenueDataAtom = atom(null, (_get, set, data: VenueData) => {
+  set(baseShapesAtom, data.shapes);
+  set(guestsAtom, data.guests);
+  set(eventTitleAtom, data.eventTitle);
+  set(tableCounterAtom, data.tableCounter);
+  set(selectedShapeIdAtom, null);
+  set(hoveredGuestIdAtom, null);
+  set(hoveredTableIdAtom, null);
+  set(isDraggingAtom, false);
+  set(isPanningAtom, false);
+  set(modalStateAtom, { isOpen: false, chairId: null, guestId: null });
+  set(renameModalStateAtom, {
+    isOpen: false,
+    elementId: null,
+    currentTitle: null,
+  });
+});
+
+// Shows data that is not a user edit, which makes the old history meaningless
+export const replaceVenueAtom = atom(null, (_get, set, data: VenueData) => {
+  set(showVenueDataAtom, data);
+  set(historyAtom, { past: [], present: data, future: [] });
+});
+
+// Records the current state after a user edit. Writes that change nothing add no step.
+export const recordEditAtom = atom(null, (get, set) => {
+  const { past, present, future } = get(historyAtom);
+  const data = get(venueDataAtom);
+  const isUnchanged = JSON.stringify(present) === JSON.stringify(data);
+  set(
+    historyAtom,
+    isUnchanged
+      ? { past, present: data, future }
+      : {
+          past: [...past, present].slice(-HISTORY_LIMIT),
+          present: data,
+          future: [],
+        },
+  );
+});
+
+// Both return whether anything was restored
+export const undoAtom = atom(null, (get, set): boolean => {
+  if (!get(canUndoAtom)) return false;
+  const { past, present, future } = get(historyAtom);
+  const data = past[past.length - 1];
+  set(showVenueDataAtom, data);
+  set(historyAtom, {
+    past: past.slice(0, -1),
+    present: data,
+    future: [present, ...future],
+  });
+  return true;
+});
+
+export const redoAtom = atom(null, (get, set): boolean => {
+  if (!get(canRedoAtom)) return false;
+  const { past, present, future } = get(historyAtom);
+  const [data, ...rest] = future;
+  set(showVenueDataAtom, data);
+  set(historyAtom, { past: [...past, present], present: data, future: rest });
+  return true;
+});
+
 // Atom for only Venue Space elements (should typically be just one)
 export const venueSpaceShapeAtomsAtom = atom((get) =>
   get(shapeAtomsAtom).filter((shapeAtom) => {
@@ -138,6 +227,24 @@ export type EditResult =
   | "occupied"
   | "full"
   | "reserved";
+
+// Adds a table with the next number. Returns null in view-only mode.
+export const addTableAtom = atom(null, (get, set): Table | null => {
+  if (!get(editModeAtom)) return null;
+  const number = get(tableCounterAtom);
+  const table: Table = {
+    id: `table-${Date.now()}-${nanoid(4)}`,
+    type: "table",
+    number,
+    x: 200 + Math.random() * 200,
+    y: 150 + Math.random() * 150,
+    radius: 60,
+    capacity: 8,
+  };
+  set(baseShapesAtom, (prev) => [...prev, table]);
+  set(tableCounterAtom, number + 1);
+  return table;
+});
 
 const newGuestId = () =>
   `guest-${Date.now()}-${Math.random().toString(16).slice(2)}`;

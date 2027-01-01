@@ -74,17 +74,36 @@ export const nextFreeSeat = (
   return null;
 };
 
-// Delete/Backspace must keep its normal meaning in form fields and never reach the canvas from a dialog
+// Keys must keep their normal meaning in form fields and never reach the canvas from a dialog
+const isFieldOrDialog = (eventTarget: EventTarget | null): boolean => {
+  const target = eventTarget as HTMLElement | null;
+  return Boolean(
+    target?.isContentEditable ||
+      ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "") ||
+      target?.closest?.('[role="dialog"]'),
+  );
+};
+
 export const isDeleteShortcut = (
   event: Pick<KeyboardEvent, "key" | "target">,
-): boolean => {
-  if (event.key !== "Delete" && event.key !== "Backspace") return false;
-  const target = event.target as HTMLElement | null;
-  return !(
-    target?.isContentEditable ||
-    ["INPUT", "TEXTAREA", "SELECT"].includes(target?.tagName ?? "") ||
-    target?.closest?.('[role="dialog"]')
-  );
+): boolean =>
+  (event.key === "Delete" || event.key === "Backspace") &&
+  !isFieldOrDialog(event.target);
+
+// Ctrl/Cmd+Z undoes; Ctrl/Cmd+Shift+Z and Ctrl+Y redo
+export const historyShortcut = (
+  event: Pick<
+    KeyboardEvent,
+    "key" | "target" | "ctrlKey" | "metaKey" | "shiftKey" | "altKey"
+  >,
+): "undo" | "redo" | null => {
+  const { ctrlKey, metaKey, shiftKey, altKey } = event;
+  if (altKey || !(ctrlKey || metaKey) || isFieldOrDialog(event.target)) {
+    return null;
+  }
+  const key = event.key.toLowerCase(); // Shift and Caps Lock give "Z"
+  if (key === "z") return shiftKey ? "redo" : "undo";
+  return key === "y" && ctrlKey && !shiftKey ? "redo" : null;
 };
 
 interface Box {

@@ -5,38 +5,32 @@ import {
   useRef,
   useSyncExternalStore,
 } from "react";
-import { atom, useStore, type createStore } from "jotai";
+import { useStore, type createStore } from "jotai";
 import { useQueryClient } from "@tanstack/react-query";
 import { useParams, useNavigate } from "react-router-dom";
 import {
+  isEditKey,
   normalizeVenueData,
   recoverLegacyVenueData,
   type Venue,
   type VenueData,
 } from "@shared/types/venue";
+import { nanoid } from "nanoid";
 
 import {
   venueDataAtom,
-  baseShapesAtom,
-  guestsAtom,
-  eventTitleAtom,
-  tableCounterAtom,
   editModeAtom,
   venuePinAtom,
   pinEntryAtom,
   venueSpaceLockedAtom,
-  selectedShapeIdAtom,
-  hoveredGuestIdAtom,
-  hoveredTableIdAtom,
-  isDraggingAtom,
-  isPanningAtom,
-  modalStateAtom,
-  renameModalStateAtom,
+  recordEditAtom,
+  replaceVenueAtom,
 } from "@/lib/atoms"; // Use @ alias for src/
 import {
   VenueApiError,
   createLocalSlug,
   createVenue,
+  isLocalSlug,
   isVenueMissing,
   updateVenue,
   validatePinOnServer,
@@ -45,10 +39,8 @@ import { useVenueQuery, venueQueryKey } from "./useVenueApi";
 
 const SAVE_DELAY_MS = 2000;
 
-// --- PIN Generation Function ---
-const generateVenuePin = (): string => {
-  return Math.floor(1000 + Math.random() * 9000).toString(); // 4-digit PIN
-};
+// Protects every new venue. Older venues keep their 4-digit PIN.
+const generateEditKey = (): string => nanoid(22);
 
 // --- Browser cache ---
 const LAST_VENUE_SLUG_KEY = "lastVenueSlug";
@@ -66,7 +58,11 @@ const withStorage = <T>(access: (storage: Storage) => T, fallback: T): T => {
   try {
     return access(globalThis.localStorage);
   } catch (error) {
-    console.error("Browser storage is not available:", error);
+    // Only the name, because a message could repeat the value being stored
+    console.error(
+      "Browser storage is not available:",
+      error instanceof Error ? error.name : "unknown error",
+    );
     return fallback;
   }
 };
@@ -114,6 +110,29 @@ const cache = {
   remove: (slug: string): void =>
     withStorage((storage) => storage.removeItem(cache.key(slug)), undefined),
 
+  // Each venue's edit key has its own entry, so reloading stays editable
+  editKeyName: (slug: string) => `venue-${slug}-edit-key`,
+
+  readKey: (slug: string): string | null =>
+    withStorage((storage) => {
+      const key = storage.getItem(cache.editKeyName(slug));
+      return isEditKey(key) ? key : null;
+    }, null),
+
+  /** Stores strong keys only. Returns whether the browser keeps the key. */
+  writeKey: (slug: string, key: string | null): boolean =>
+    isEditKey(key) &&
+    withStorage((storage) => {
+      storage.setItem(cache.editKeyName(slug), key);
+      return true;
+    }, false),
+
+  removeKey: (slug: string): boolean =>
+    withStorage((storage) => {
+      storage.removeItem(cache.editKeyName(slug));
+      return true;
+    }, false),
+
   // Older versions stored the PIN. It is only read to move it into memory.
   readLegacyPin: (slug: string): string | null =>
     withStorage((storage) => {
@@ -145,9 +164,13 @@ export interface VenueSession {
   revision: number | null;
   /** Latest venue received from the server. */
   server: Venue | null;
-  /** Kept in memory only; null means view-only. */
+  /** Edit key or legacy PIN in use; null means view-only. */
   pin: string | null;
-  /** The user has to note the PIN down, because nothing else keeps it. */
+  /** The browser keeps the edit key, so a reload stays editable. */
+  keyStored: boolean;
+  /** The user locked editing here. Only entering a key may undo that. */
+  locked: boolean;
+  /** The user should back up the key, because it cannot be recovered. */
   announcePin: boolean;
   /** `data` holds edits the server has not confirmed. */
   dirty: boolean;
@@ -160,6 +183,8 @@ export interface VenueSession {
   /** The server has no venue for this slug. */
   localOnly: boolean;
   saveError: Error | null;
+  /** Times the user dropped the draft. Undo must not bring it back. */
+  discards: number;
 }
 
 const NO_SESSION: VenueSession = {
@@ -168,6 +193,8 @@ const NO_SESSION: VenueSession = {
   revision: null,
   server: null,
   pin: null,
+  keyStored: false,
+  locked: false,
   announcePin: false,
   dirty: false,
   stored: true,
@@ -176,6 +203,7 @@ const NO_SESSION: VenueSession = {
   conflict: false,
   localOnly: false,
   saveError: null,
+  discards: 0,
 };
 
 // Normalizing gives both sides the same fields in the same order
@@ -184,7 +212,7 @@ const hasSameContent = (a: VenueData, b: VenueData): boolean =>
   JSON.stringify(normalizeVenueData(b));
 
 /**
- * Holds one session per slug, so a save keeps the slug, PIN and revision it
+ * Holds one session per slug, so a save keeps the slug, key and revision it
  * started with even after the user opens another venue. Only `save` writes to
  * the server, and only an edit or an explicit user action leads to it.
  */
@@ -217,6 +245,7 @@ export class VenueSync {
   open(slug: string): void {
     if (this.get(slug) !== NO_SESSION) return;
     const cached = cache.read(slug);
+    const key = cache.readKey(slug);
     const legacyPin = cache.readLegacyPin(slug);
     // The stored PIN marks a legacy draft as dirty until that is written down
     if (!cached || cache.write(slug, cached)) cache.removeLegacyPin(slug);
@@ -226,8 +255,9 @@ export class VenueSync {
       data: cached?.venue_data ?? null,
       revision: cached?.revision ?? null,
       dirty: cached?.dirty ?? false,
-      pin: legacyPin,
-      announcePin: legacyPin !== null,
+      pin: key ?? legacyPin,
+      keyStored: key !== null,
+      announcePin: key === null && legacyPin !== null,
     });
   }
 
@@ -267,6 +297,13 @@ export class VenueSync {
     if (!session.data || session.saving || session.localOnly) return;
     if (session.slug !== slug) return; // The draft already has a server slug
     this.cancelTimer(slug);
+    let { pin, keyStored } = session;
+    // A 4-digit PIN is too weak to create a venue with
+    if (!session.locked && !isEditKey(pin)) {
+      pin = generateEditKey();
+      // Another slug may exist on the server after all, and this key cannot open it
+      keyStored = isLocalSlug(slug) && cache.writeKey(slug, pin);
+    }
     this.update(slug, {
       localOnly: true,
       dirty: true,
@@ -274,7 +311,9 @@ export class VenueSync {
       conflict: false,
       revision: null,
       server: null,
-      pin: session.pin ?? generateVenuePin(),
+      pin,
+      keyStored,
+      announcePin: false, // Once the venue is saved
     });
     this.persist(slug);
   }
@@ -299,8 +338,43 @@ export class VenueSync {
   }
 
   /** Enables editing. Any existing draft waits for an edit or explicit save. */
-  unlock(slug: string, pin: string): void {
-    this.update(slug, { pin, saveError: null });
+  unlock(requestedSlug: string, pin: string): void {
+    const session = this.get(requestedSlug);
+    // A local draft is created with its own key, never with an older PIN
+    if (session === NO_SESSION || session.localOnly) return;
+    const { slug } = session;
+    // A venue opened with a PIN has no edit key, so a stored one is wrong
+    if (!isEditKey(pin)) cache.removeKey(slug);
+    this.update(slug, {
+      pin,
+      keyStored: cache.writeKey(slug, pin),
+      locked: false,
+      saveError: null,
+    });
+  }
+
+  /**
+   * Removes the edit key from this browser and makes the venue view-only. A
+   * running save still finishes, and unsaved edits stay as a draft. Returns
+   * false if the browser may still hold the key.
+   */
+  forgetKey(requestedSlug: string): boolean {
+    const session = this.get(requestedSlug);
+    if (session === NO_SESSION) return false;
+    const { slug } = session;
+    this.cancelTimer(slug);
+    // A legacy PIN stays stored only while its draft could not be rewritten
+    const removed =
+      (cache.removeKey(slug) || !session.keyStored) &&
+      cache.readLegacyPin(slug) === null;
+    this.update(slug, {
+      pin: null,
+      keyStored: !removed,
+      locked: true,
+      announcePin: false,
+      scheduled: false,
+    });
+    return removed;
   }
 
   /** Sends the latest draft. One request per slug runs at a time. */
@@ -337,9 +411,13 @@ export class VenueSync {
 
     const latest = this.get(slug);
     const hasNewerEdits = latest.data !== data;
+    let { keyStored } = latest;
     if (localOnly) {
       this.moved.set(slug, venue.slug);
       this.sessions.delete(slug);
+      // `latest`, not `pin`: the user may have forgotten the key meanwhile
+      cache.removeKey(slug);
+      keyStored = cache.writeKey(venue.slug, latest.pin);
     }
     this.put({
       ...latest,
@@ -349,7 +427,8 @@ export class VenueSync {
       saving: false,
       localOnly: false,
       dirty: hasNewerEdits,
-      announcePin: latest.announcePin || localOnly,
+      keyStored,
+      announcePin: latest.pin !== null && (latest.announcePin || localOnly),
     });
     this.persist(venue.slug);
     if (localOnly && this.get(venue.slug).stored) cache.remove(slug);
@@ -370,14 +449,15 @@ export class VenueSync {
 
   /** Discards the draft for the server version. */
   loadServerVersion(slug: string): void {
-    const { server, saving } = this.get(slug);
+    const { server, saving, discards } = this.get(slug);
     if (!server || saving) return;
     this.cancelTimer(slug);
+    this.update(slug, { discards: discards + 1 });
     this.accept(slug, server);
   }
 
   private async createBlank(): Promise<string> {
-    const pin = generateVenuePin();
+    const pin = generateEditKey();
     const data: VenueData = {
       shapes: [],
       guests: [],
@@ -394,15 +474,18 @@ export class VenueSync {
         revision: venue.revision,
         server: venue,
         pin,
+        keyStored: cache.writeKey(venue.slug, pin),
         announcePin: true,
       };
       this.onSaved(venue);
     } catch (error) {
+      const slug = createLocalSlug();
       session = {
         ...NO_SESSION,
-        slug: createLocalSlug(),
+        slug,
         data,
         pin,
+        keyStored: cache.writeKey(slug, pin),
         dirty: true,
         localOnly: true,
         saveError: error instanceof Error ? error : new Error(String(error)),
@@ -425,6 +508,8 @@ export class VenueSync {
     } else if (status === 404) {
       this.missing(slug);
     } else if (status === 401 || status === 403) {
+      // The stored key stays: a proxy can also answer 403, and removing the
+      // only copy would lock the creator out
       this.update(slug, { pin: null });
     }
   }
@@ -482,53 +567,39 @@ const isSameState = (a: VenueData, b: VenueData): boolean =>
   a.eventTitle === b.eventTitle &&
   a.tableCounter === b.tableCounter;
 
-const clearTransientAtom = atom(null, (_get, set) => {
-  set(selectedShapeIdAtom, null);
-  set(hoveredGuestIdAtom, null);
-  set(hoveredTableIdAtom, null);
-  set(isDraggingAtom, false);
-  set(isPanningAtom, false);
-  set(modalStateAtom, { isOpen: false, chairId: null, guestId: null });
-  set(renameModalStateAtom, {
-    isOpen: false,
-    elementId: null,
-    currentTitle: null,
-  });
-});
-
-// One write, so subscribers never see a mix of two venues
-const replaceVenueAtom = atom(null, (_get, set, data: VenueData) => {
-  set(baseShapesAtom, data.shapes);
-  set(guestsAtom, data.guests);
-  set(eventTitleAtom, data.eventTitle);
-  set(tableCounterAtom, data.tableCounter);
-  set(clearTransientAtom);
-});
-
 /** Shows a venue in the editor and records its edits until disconnected. */
 export const connectVenue = (
   sync: VenueSync,
   store: ReturnType<typeof createStore>,
   slug: string,
 ): (() => void) => {
+  let seenDiscards = 0;
   const show = () => {
-    const { data, pin } = sync.get(slug);
+    const { data, pin, discards } = sync.get(slug);
     store.set(venuePinAtom, pin);
     store.set(editModeAtom, pin !== null);
-    if (data && !isSameState(store.get(venueDataAtom), data)) {
+    if (
+      data &&
+      (discards !== seenDiscards ||
+        !isSameState(store.get(venueDataAtom), data))
+    ) {
+      seenDiscards = discards;
       store.set(replaceVenueAtom, data);
     }
   };
 
-  store.set(clearTransientAtom);
+  // Drops the selection and the undo history of the previous venue
+  store.set(replaceVenueAtom, store.get(venueDataAtom));
   store.set(pinEntryAtom, "");
   store.set(venueSpaceLockedAtom, false);
   sync.open(slug);
   show();
   const stopShowing = sync.subscribe(show);
-  const stopRecording = store.sub(venueDataAtom, () =>
-    sync.edit(slug, store.get(venueDataAtom)),
-  );
+  const stopRecording = store.sub(venueDataAtom, () => {
+    const { data, pin } = sync.get(slug);
+    if (data && pin) store.set(recordEditAtom);
+    sync.edit(slug, store.get(venueDataAtom));
+  });
   return () => {
     stopShowing();
     stopRecording();
@@ -597,12 +668,18 @@ export const useVenuePersistence = () => {
   const attemptUnlock = useCallback(
     async (
       pinAttempt: string,
-    ): Promise<{ success: boolean; message?: string }> => {
+    ): Promise<{ success: boolean; message?: string; keyStored?: boolean }> => {
       if (!slug) return { success: false, message: "No venue loaded." };
       const result = await validatePinOnServer(slug, pinAttempt);
-      if (result.success) venueSync.unlock(slug, pinAttempt);
-      return result;
+      if (!result.success) return result;
+      venueSync.unlock(slug, pinAttempt);
+      return { ...result, keyStored: venueSync.get(slug).keyStored };
     },
+    [slug],
+  );
+
+  const forgetKey = useCallback(
+    () => (slug ? venueSync.forgetKey(slug) : false),
     [slug],
   );
 
@@ -630,6 +707,7 @@ export const useVenuePersistence = () => {
     retryLoad: refetch,
     handleResetVenue,
     attemptUnlock,
+    forgetKey,
     retrySave,
     keepDraft,
     loadServerVersion,

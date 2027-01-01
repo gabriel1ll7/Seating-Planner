@@ -12,13 +12,20 @@ import {
   stageScaleAtom,
   venueSpaceLockedAtom,
   deleteSelectedShapeAtom,
+  editModeAtom,
+  undoAtom,
+  redoAtom,
 } from "../lib/atoms";
 import { PrimitiveAtom, type Getter } from "jotai"; // Import atom types
 import { useAtomCallback } from "jotai/utils";
 import { ElementRect } from "./ElementRect"; // Import ElementRect
 import { TableCircle } from "./TableCircle"; // Import TableCircle
 import { Shape } from "../lib/atoms"; // Correct path
-import { isDeleteShortcut, isVenueSpace } from "../utils/venueUtils";
+import {
+  historyShortcut,
+  isDeleteShortcut,
+  isVenueSpace,
+} from "../utils/venueUtils";
 import { Button } from "@/components/ui/button";
 import { ZoomIn, ZoomOut, Maximize } from "lucide-react";
 import {
@@ -61,6 +68,9 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
   const setGlobalStageScale = useSetAtom(stageScaleAtom); // Setter for the global atom
   const setSelectedShapeId = useSetAtom(selectedShapeIdAtom);
   const deleteSelectedShape = useSetAtom(deleteSelectedShapeAtom);
+  const editMode = useAtomValue(editModeAtom);
+  const undo = useSetAtom(undoAtom);
+  const redo = useSetAtom(redoAtom);
   const [isPanning, setIsPanning] = useAtom(isPanningAtom);
   const [isAltPressed, setIsAltPressed] = useState(false);
   const [isMouseDownOnStage, setIsMouseDownOnStage] = useState(false);
@@ -215,6 +225,12 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
         e.preventDefault(); // Prevent browser menu focus
       } else if (isDeleteShortcut(e)) {
         if (deleteSelectedShape()) e.preventDefault();
+      } else if (editMode && historyShortcut(e)) {
+        e.preventDefault(); // Ctrl+Y also opens the history page in some browsers
+        // Dropping or resizing a shape would overwrite the restored state
+        if (Konva.isDragging() || Konva.Transformer.isTransforming()) return;
+        if (historyShortcut(e) === "undo") undo();
+        else redo();
       } else if (e.key === "0" && (e.ctrlKey || e.metaKey)) {
         // Ctrl+0 (or Cmd+0 on Mac) to fit content to view
         e.preventDefault();
@@ -240,7 +256,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
       window.removeEventListener("keyup", handleKeyUp);
       window.removeEventListener("blur", handleBlur);
     };
-  }, [deleteSelectedShape, fitContentToView]);
+  }, [deleteSelectedShape, editMode, undo, redo, fitContentToView]);
 
   // Effect to update cursor styles based on interaction state
   useEffect(() => {

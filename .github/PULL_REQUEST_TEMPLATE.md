@@ -1,35 +1,17 @@
-## Description
-Brief description of what this PR does.
+## What changed and why?
 
-## Type of Change
-- [ ] Bug fix (non-breaking change which fixes an issue)
-- [ ] New feature (non-breaking change which adds functionality)
-- [ ] Breaking change (fix or feature that would cause existing functionality to not work as expected)
-- [ ] Documentation update
-- [ ] Code refactoring
-- [ ] Performance improvement
+Describe the problem and how this change addresses it. Link related issues and flag any breaking changes or upgrade steps.
 
-## Changes Made
-- Change 1
-- Change 2
-- Change 3
+## How to verify
 
-## Testing
-Describe how you tested these changes.
+List the steps a reviewer can follow and the expected result. For visual changes, include before-and-after screenshots with fictional guest names and no credentials or venue links.
 
-- [ ] Tested locally
-- [ ] Tested on multiple browsers
-- [ ] Tested on mobile devices
+## Checks
 
-## Screenshots (if applicable)
-Add screenshots to demonstrate the changes.
+Check each command that passed. Explain any failures or skipped checks.
 
-## Checklist
-- [ ] My code follows the style guidelines of this project
-- [ ] I have performed a self-review of my own code
-- [ ] I have commented my code, particularly in hard-to-understand areas
-- [ ] My changes generate no new warnings
-- [ ] Any dependent changes have been merged and published
-
-## Related Issues
-Closes #(issue number)
+- [ ] `bun run lint`
+- [ ] `bun run typecheck`
+- [ ] `bun test`
+- [ ] `bun run build`
+- [ ] `bun run build:backend`

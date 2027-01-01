@@ -67,6 +67,14 @@ export interface Venue {
 
 export type CreateVenueResponse = Venue;
 
+/** Edit key of a new venue: nanoid() with 22 characters. Sent as `pin`. */
+export const isEditKey = (value: unknown): value is string =>
+  typeof value === "string" && /^[A-Za-z0-9_-]{22}$/.test(value);
+
+/** Unlocks an existing venue: an edit key, or the 4-digit PIN of older venues. */
+export const isEditCredential = (value: unknown): value is string =>
+  isEditKey(value) || (typeof value === "string" && /^\d{4}$/.test(value));
+
 export const chairIdFor = (tableId: string, chairIndex: number): string =>
   `${tableId}---${chairIndex}`;
 

@@ -1,83 +1,48 @@
 # Contributing to Seating.Art
 
-Thank you for your interest in contributing to Seating.Art! This document provides guidelines for contributing to the project.
+## Report a bug or suggest a feature
 
-## How to Contribute
+Search [existing issues](https://github.com/gabriel1ll7/Seating-Planner/issues) first. If you don't find a match, [report a bug](https://github.com/gabriel1ll7/Seating-Planner/issues/new?template=bug_report.md) with reproducible steps or [suggest a feature](https://github.com/gabriel1ll7/Seating-Planner/issues/new?template=feature_request.md) with a concrete seating problem it would solve.
 
-### Reporting Bugs
+Use fictional guests in examples. Remove venue links, edit keys, PINs, `DATABASE_URL` values and other credentials from screenshots, logs and recordings before posting.
 
-If you find a bug, please create an issue using the [Bug Report template](.github/ISSUE_TEMPLATE/bug_report.md). Include:
+## Set up a local checkout
 
-- Clear description of the issue
-- Steps to reproduce
-- Expected vs actual behavior
-- Screenshots if applicable
-- Your environment (browser, OS, device)
+Use Bun 1.4.0, PostgreSQL 16 and the PostgreSQL command-line tools. Start from `main`:
 
-### Suggesting Features
-
-Have an idea for a new feature? Create an issue using the [Feature Request template](.github/ISSUE_TEMPLATE/feature_request.md).
-
-Check the [Future Features](README.md#-future-features) section in the README first to see if it's already planned.
-
-### Pull Requests
-
-1. **Fork the repository** and create your branch from `main`
-2. **Install dependencies:**
-   ```bash
-   bun install
-   cd server && bun install
-   ```
-3. **Make your changes** with clear, focused commits
-4. **Test thoroughly:**
-   - Test on multiple browsers
-   - Test on mobile devices
-   - Ensure no console errors
-5. **Follow code style:**
-   - Use TypeScript types
-   - Follow existing patterns
-   - Add comments for complex logic
-6. **Update documentation** if needed
-7. **Submit a Pull Request** with a clear description
-
-## Development Setup
-
-See the [Quick Start](README.md#-quick-start) section in the README for detailed setup instructions.
-
-## Code Style Guidelines
-
-- **TypeScript:** Use strong typing, avoid `any`
-- **Components:** Use functional components with hooks
-- **State:** Use Jotai atoms for global state
-- **Formatting:** Code will be formatted automatically
-- **Naming:** Use descriptive, camelCase variable names
-
-## Commit Messages
-
-Write clear, descriptive commit messages:
-
-```
-Add feature for exporting seating chart to PDF
-
-- Implement PDF generation using jspdf
-- Add export button to header
-- Include venue layout and guest list
+```sh
+git clone https://github.com/gabriel1ll7/Seating-Planner.git
+cd Seating-Planner
+bun install --frozen-lockfile
+(cd server && bun install --frozen-lockfile)
 ```
 
-## Testing
+Follow [local development](README.md#local-development-with-bun) to set `DATABASE_URL` and initialize a **development** database. From the repository root, start both servers:
 
-While we don't have automated tests yet, please test your changes:
+```sh
+bun run dev
+```
 
-- [ ] Frontend works without errors
-- [ ] Backend API responds correctly
-- [ ] Changes work on Chrome, Firefox, Safari
-- [ ] Mobile responsive design maintained
-- [ ] Dark mode works correctly
+Open [the Vite app](http://localhost:8080). To run the frontend and API in separate terminals, use `bun run dev:frontend` and `bun run dev:backend` instead. Stop any Compose app already using port 8080 first.
 
-## Questions?
+## Make and test a change
 
-Feel free to open an issue for any questions about contributing.
+Create a topic branch from `main`. Keep the change focused, follow the surrounding TypeScript patterns and update the documentation if setup or user-facing behavior changes.
 
-## License
+Add a regression test for a bug fix. Look in `tests/editor/` for canvas and history behavior, `tests/server/` for API routes and `tests/sync/` for saving and conflict handling. Run these checks from the repository root:
 
-By contributing, you agree that your contributions will be licensed under the MIT License.
+```sh
+bun run lint
+bun run typecheck
+bun test
+bun run build
+bun run build:backend
+```
+
+[GitHub Actions](https://github.com/gabriel1ll7/Seating-Planner/actions/workflows/ci.yml) also runs a live HTTP concurrency check against Docker Compose and PostgreSQL. For changes to saving, try opening the same venue in two tabs, saving in one, then saving a stale edit in the other. The second tab should offer to reload rather than overwrite the first save.
+
+## Open a pull request
+
+Push your branch to your fork (or the project if you have write access) and open a pull request against `main`. Describe the problem, explain the change, link related issues and list the checks you ran. For visual changes, include a redacted screenshot and note which browsers and screen sizes you tried. Call out any migration steps or new environment variables.
+
+Contributions are licensed under the project's [MIT License](LICENSE).

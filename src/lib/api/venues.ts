@@ -1,4 +1,5 @@
 import {
+  isEditCredential,
   normalizeVenueData,
   type CreateVenueResponse,
   type Venue,
@@ -42,6 +43,10 @@ const LOCAL_SLUG_PREFIX = "local-";
 /** Slug for a venue created while the server was unreachable. */
 export const createLocalSlug = (): string =>
   `${LOCAL_SLUG_PREFIX}${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+
+/** True for a venue that only ever existed in this browser. */
+export const isLocalSlug = (slug: string): boolean =>
+  slug.startsWith(LOCAL_SLUG_PREFIX);
 
 const parseVenue = (body: unknown): Venue | null => {
   const venue = body as Partial<Venue> | null;
@@ -92,7 +97,7 @@ const requestVenue = async (
   return venue;
 };
 
-/** Creates a venue protected by the given PIN. */
+/** Creates a venue protected by the given edit key. */
 export const createVenue = (
   payload: CreateVenuePayload,
 ): Promise<CreateVenueResponse> =>
@@ -103,7 +108,7 @@ export const getVenue = async (
   slug: string,
   signal?: AbortSignal,
 ): Promise<Venue> => {
-  if (slug.startsWith(LOCAL_SLUG_PREFIX)) {
+  if (isLocalSlug(slug)) {
     throw new VenueApiError("Venue not found.", 404);
   }
   return requestVenue(
@@ -127,13 +132,13 @@ export const updateVenue = (
     "Failed to update venue",
   );
 
-/** Checks a PIN without changing the venue. */
+/** Checks an edit key or legacy PIN without changing the venue. */
 export const validatePinOnServer = async (
   slug: string,
   pin: string,
 ): Promise<{ success: boolean; message?: string }> => {
-  if (!/^\d{4}$/.test(pin)) {
-    throw new Error("PIN must be a 4-digit string for validation.");
+  if (!isEditCredential(pin)) {
+    throw new Error("Enter a 22-character edit key or a 4-digit PIN.");
   }
   const response = await fetch(
     `${API_BASE_URL}/venues/${encodeURIComponent(slug)}/validate-pin`,
@@ -145,8 +150,8 @@ export const validatePinOnServer = async (
       success: (body as { success?: unknown } | null)?.success === true,
     };
   }
-  const error = errorFrom(response, body, "PIN validation failed");
-  // Rejected PINs are an answer, not a failure; anything else still throws
+  const error = errorFrom(response, body, "Edit key validation failed");
+  // Rejected keys are an answer, not a failure; anything else still throws
   if ([400, 403, 404].includes(response.status)) {
     return { success: false, message: error.message };
   }

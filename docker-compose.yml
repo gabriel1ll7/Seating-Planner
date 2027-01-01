@@ -1,0 +1,48 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: seating
+      POSTGRES_DB: seating
+      # Embedded in DATABASE_URL below, so it must be URL-safe (e.g. hex)
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
+    volumes:
+      - seating_pgdata:/var/lib/postgresql/data
+      - ./server/src/sql/init_db.sql:/docker-entrypoint-initdb.d/01-init.sql:ro
+    healthcheck:
+      # TCP on purpose: the temporary server that runs the init scripts only
+      # listens on the Unix socket
+      test: ["CMD", "pg_isready", "-h", "127.0.0.1", "-U", "seating", "-d", "seating"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+  app:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://seating:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@db:5432/seating
+      # The port below is loopback-only, so a reverse proxy on the host is the
+      # one trusted hop; it must set X-Forwarded-For
+      TRUST_PROXY: ${TRUST_PROXY:-1}
+      CORS_ORIGIN: ${CORS_ORIGIN:-}
+      PORT: "8080"
+      HOST: 0.0.0.0
+    ports:
+      - "127.0.0.1:8080:8080"
+    healthcheck:
+      test:
+        - CMD
+        - bun
+        - -e
+        - "fetch('http://127.0.0.1:8080/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    restart: unless-stopped
+
+volumes:
+  seating_pgdata:

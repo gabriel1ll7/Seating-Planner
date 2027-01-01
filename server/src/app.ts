@@ -1,13 +1,39 @@
 import express from "express";
 import type { Request, Response, NextFunction } from "express";
 import cors from "cors";
+import { isIP } from "net";
 import path from "path";
 import { fileURLToPath } from "url";
 import venueRoutes from "./routes/venueRoutes.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// A trusted entry is an Express range name, an IP address or a CIDR range
+const isTrustedEntry = (entry: string): boolean => {
+  if (["loopback", "linklocal", "uniquelocal"].includes(entry)) return true;
+  const [, ip = "", prefix] = /^([^/]+)(?:\/(\d+))?$/.exec(entry) ?? [];
+  const version = isIP(ip);
+  if (version === 0) return false;
+  const bits = Number(prefix ?? 32);
+  return bits >= 1 && bits <= (version === 4 ? 32 : 128);
+};
+
+// "true" is refused: it would let any client choose its own rate-limit key
+const parseTrustProxy = (value = ""): false | number | string[] => {
+  const setting = value.trim();
+  if (["", "false", "0"].includes(setting)) return false;
+  if (/^\d+$/.test(setting) && Number.isSafeInteger(Number(setting))) {
+    return Number(setting);
+  }
+  const entries = setting.split(",").map((entry) => entry.trim());
+  if (entries.every(isTrustedEntry)) return entries;
+  throw new Error(
+    `Invalid TRUST_PROXY "${setting}": use false, a number of proxy hops, or a comma-separated list of loopback, linklocal, uniquelocal, IP addresses and CIDR ranges.`,
+  );
+};
+
 const app = express();
+app.set("trust proxy", parseTrustProxy(process.env.TRUST_PROXY));
 
 app.use((req, res, next) => {
   console.log(`[SERVER] Request received: ${req.method} ${req.originalUrl}`);

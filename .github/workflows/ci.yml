@@ -1,0 +1,84 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4.0"
+      - run: bun install --frozen-lockfile
+      - run: bun install --frozen-lockfile
+        working-directory: server
+      - run: bun run lint
+      - run: bun run typecheck
+      - run: bun run build
+      - run: bun run build:backend
+      - run: bun test
+
+  compose-smoke:
+    runs-on: ubuntu-latest
+    needs: verify
+    steps:
+      - uses: actions/checkout@v5
+      - name: Generate ephemeral database password
+        run: |
+          password="$(openssl rand -hex 24)"
+          echo "::add-mask::$password"
+          echo "POSTGRES_PASSWORD=$password" >> "$GITHUB_ENV"
+      - name: Build and start the stack
+        run: docker compose up -d --build --wait
+      - name: Re-apply the database schema (must be idempotent)
+        run: docker compose exec -T db psql -v ON_ERROR_STOP=1 -U seating -d seating < server/src/sql/init_db.sql
+      - name: HTTP smoke test
+        run: |
+          set -euo pipefail
+          base=http://127.0.0.1:8080/api/venues
+          body="$RUNNER_TEMP/response.json"
+          pin="$(openssl rand -hex 11)"
+          echo "::add-mask::$pin"
+          venue='{"shapes":[],"guests":[],"eventTitle":"Smoke","tableCounter":1}'
+
+          # request METHOD URL JSON EXPECTED_STATUS [X_FORWARDED_FOR]
+          request() {
+            local status
+            local headers=(-H 'Content-Type: application/json')
+            if [ -n "${5:-}" ]; then headers+=(-H "X-Forwarded-For: $5"); fi
+            status="$(curl -sS --max-time 10 -o "$body" -w '%{http_code}' -X "$1" \
+              "${headers[@]}" --data "$3" "$2")"
+            if [ "$status" != "$4" ]; then
+              echo "$1 $2: expected HTTP $4, got $status"
+              return 1
+            fi
+          }
+
+          request POST "$base" "{\"pin\":\"$pin\",\"venue_data\":$venue}" 201
+          slug="$(jq -er .slug "$body")"
+          jq -e '.revision == 1' "$body" > /dev/null
+          update="{\"pin\":\"$pin\",\"expectedRevision\":1,\"venue_data\":$venue}"
+          request PUT "$base/$slug" "$update" 200
+          jq -e '.revision == 2' "$body" > /dev/null
+          request PUT "$base/$slug" "$update" 409
+
+          # Each forwarded client IP has its own failed-PIN bucket (TRUST_PROXY=1).
+          # A 4-digit PIN can never match the 22-character edit key.
+          wrong='{"pin":"0000"}'
+          for _ in {1..10}; do
+            request POST "$base/$slug/validate-pin" "$wrong" 403 203.0.113.10
+          done
+          request POST "$base/$slug/validate-pin" "$wrong" 429 203.0.113.10
+          update="{\"pin\":\"$pin\",\"expectedRevision\":2,\"venue_data\":$venue}"
+          request PUT "$base/$slug" "$update" 200 203.0.113.11
+          jq -e '.revision == 3' "$body" > /dev/null
+      - name: Stop the stack and delete its data
+        if: always()
+        run: docker compose down -v

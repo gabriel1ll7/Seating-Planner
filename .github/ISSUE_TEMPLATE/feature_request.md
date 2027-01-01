@@ -6,23 +6,14 @@ labels: enhancement
 assignees: ''
 ---
 
-## Feature Description
-A clear and concise description of the feature you'd like to see.
+## What are you trying to do?
 
-## Problem It Solves
-Describe the problem this feature would solve. Ex. I'm always frustrated when [...]
+Describe a seating task and where you get stuck. If you have a workaround, what makes it difficult?
 
-## Proposed Solution
-A clear and concise description of what you want to happen.
+## What should change?
 
-## Alternative Solutions
-Describe any alternative solutions or features you've considered.
+Walk through one example of how the feature would work. What would you do, and what result would you expect?
 
-## Use Case
-Describe the use case or scenario where this feature would be helpful.
+## Alternatives (optional)
 
-## Additional Context
-Add any other context, mockups, or screenshots about the feature request here.
-
-## Is this related to a Future Feature?
-Check if this matches any of the features listed in the [Future Features](https://github.com/gabriel1ll7/Seating-Planner#-future-features) section of the README.
+What other approaches have you considered? If you include a sketch or screenshot, use fictional guest names and hide venue links and credentials.

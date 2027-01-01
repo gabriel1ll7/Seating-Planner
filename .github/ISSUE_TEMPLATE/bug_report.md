@@ -6,29 +6,19 @@ labels: bug
 assignees: ''
 ---
 
-## Bug Description
-A clear and concise description of what the bug is.
+> **Before posting:** Redact edit keys, PINs, `DATABASE_URL` values, other secrets, guest names, and any other personal data from the report, logs, and screenshots. Use fictional names and omit venue links.
 
-## Steps to Reproduce
-1. Go to '...'
-2. Click on '...'
-3. Scroll down to '...'
-4. See error
+## What went wrong?
 
-## Expected Behavior
-A clear and concise description of what you expected to happen.
+What did you expect to happen, and what happened instead? Include the exact error message after redacting sensitive details.
 
-## Actual Behavior
-What actually happened.
+## Steps to reproduce
 
-## Screenshots
-If applicable, add screenshots to help explain your problem.
+Describe the starting layout and list the actions that trigger the bug. Does it happen every time? For save issues, mention whether you were offline or editing in multiple tabs.
 
 ## Environment
-- Browser: [e.g. Chrome, Safari, Firefox]
-- Version: [e.g. 110]
-- Device: [e.g. Desktop, iPhone 12]
-- OS: [e.g. macOS, Windows, iOS]
 
-## Additional Context
-Add any other context about the problem here.
+- Browser and version:
+- Device and operating system:
+- Seating.Art version or commit, if known:
+- How you ran Seating.Art (Docker Compose or another setup):

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, test } from "bun:test";
 import { createStore } from "jotai";
 import {
   addGuestAtom,
+  addTableAtom,
   baseShapesAtom,
   changeTableCapacityAtom,
   deleteSelectedShapeAtom,
@@ -12,11 +13,13 @@ import {
   renameElementAtom,
   saveChairGuestAtom,
   selectedShapeIdAtom,
+  tableCounterAtom,
   venueDataAtom,
   venueSpaceLockedAtom,
 } from "../../src/lib/atoms";
 import {
   UNSEATED,
+  historyShortcut,
   isDeleteShortcut,
   seatAt,
   squareBox,
@@ -105,6 +108,60 @@ describe("delete shortcut", () => {
     ).toBe(false);
     const inDialog = { tagName: "BUTTON", closest: () => ({}) };
     expect(press("Delete", inDialog)).toBe(false);
+  });
+});
+
+describe("undo and redo shortcuts", () => {
+  const press = (
+    key: string,
+    modifiers: Partial<KeyboardEvent> = { ctrlKey: true },
+    target: unknown = { tagName: "BODY" },
+  ) =>
+    historyShortcut({
+      key,
+      ctrlKey: false,
+      metaKey: false,
+      shiftKey: false,
+      altKey: false,
+      ...modifiers,
+      target: target as EventTarget,
+    });
+
+  test("maps the Windows and Mac keys", () => {
+    expect(press("z")).toBe("undo");
+    expect(press("z", { metaKey: true })).toBe("undo");
+    expect(press("Z", { ctrlKey: true, shiftKey: true })).toBe("redo");
+    expect(press("Z", { metaKey: true, shiftKey: true })).toBe("redo");
+    expect(press("y")).toBe("redo");
+  });
+
+  test("ignores other keys, form fields and dialogs", () => {
+    expect(press("z", {})).toBeNull();
+    expect(press("z", { ctrlKey: true, altKey: true })).toBeNull();
+    expect(press("y", { metaKey: true })).toBeNull();
+    expect(press("a")).toBeNull();
+    expect(press("z", { ctrlKey: true }, { tagName: "INPUT" })).toBeNull();
+    const inDialog = { tagName: "BUTTON", closest: () => ({}) };
+    expect(press("z", { ctrlKey: true }, inDialog)).toBeNull();
+  });
+});
+
+describe("adding a table", () => {
+  test("adds the table and raises the counter in one update", () => {
+    let updates = 0;
+    store.sub(venueDataAtom, () => updates++);
+    expect(store.set(addTableAtom)).toMatchObject({ number: 1, capacity: 8 });
+    expect(updates).toBe(1);
+    expect(store.get(tableCounterAtom)).toBe(2);
+    expect(store.set(addTableAtom)).toMatchObject({ number: 2 });
+    expect(store.get(baseShapesAtom)).toHaveLength(6);
+  });
+
+  test("does nothing in view mode", () => {
+    store.set(editModeAtom, false);
+    expect(store.set(addTableAtom)).toBeNull();
+    expect(store.get(baseShapesAtom)).toHaveLength(4);
+    expect(store.get(tableCounterAtom)).toBe(1);
   });
 });
 

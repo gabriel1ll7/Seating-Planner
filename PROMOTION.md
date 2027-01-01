@@ -1,770 +1,224 @@
-# Seating.Art - Promotion Guide
+# Seating.Art promotion guide
 
-Ready-to-use promotional content for submitting to various platforms.
+These drafts use the creator’s voice. Check each community’s posting rules and use fictional guests in screenshots, videos and example charts. Link to the [repository](https://github.com/gabriel1ll7/Seating-Planner) or [Docker Compose quick start](https://github.com/gabriel1ll7/Seating-Planner#quick-start).
 
----
+**Sharing:** Anyone who can reach a venue’s public link can read the chart, including guest names. Never publish the separate 22-character edit key. Back it up securely because the server can’t recover it.
 
-## 🌟 GitHub-Specific Platforms
+**On this device:** When browser storage is available, the app saves each newly generated key in `localStorage` under the venue slug so the creator can keep editing after a reload. Keys never appear in URLs, toasts or logs. Existing four-digit PINs still work but aren’t saved to `localStorage`. Locking a venue clears its key from the current tab and this browser’s storage for future reloads. It doesn’t lock other tabs that are already unlocked.
 
-### 1. **GitHub Topics** ✅ (Already Done)
-Just configured via repository settings.
+## GitHub
 
-### 2. **GitHub Trending**
-No submission needed - your repo automatically appears if it gets stars/activity.
+**Repository description**
 
-**Call to Action:**
-Ask early users to ⭐ star the repo to help it trend!
-
----
-
-## 📱 Reddit
-
-### r/opensource
-**Title:**
-```
-[Show OSS] Seating.Art - Beautiful drag-and-drop seating chart planner for events
+```text
+Self-hosted seating chart planner. Drag tables, arrange guests and share a read-only chart. Built with React, Konva and PostgreSQL. MIT licensed.
 ```
 
-**Post:**
-```
-Hi r/opensource!
+**Suggested topics:** `seating-chart`, `event-planning`, `self-hosted`, `react`, `typescript`, `konva`, `postgresql`, `docker-compose`
 
-I built **Seating.Art**, an open-source visual seating chart planner for events.
-
-**Why I built it:** Needed to plan my son's baptism party seating, got tired of drawing tables on paper!
-
-**What it does:**
-- 🎨 Visual drag-and-drop canvas for tables and guests
-- 🔐 PIN-protected shareable URLs
-- 🌓 Dark/light mode
-- 📱 Mobile-friendly
-- 💾 Auto-saves to localStorage + PostgreSQL backend
-
-**Tech Stack:**
-React, TypeScript, Konva (canvas), Jotai (state), PostgreSQL, Bun
-
-**Perfect for:** Weddings, conferences, baptisms, dinner parties, any event with assigned seating
-
-**Live demo:** [Coming soon]
-**GitHub:** https://github.com/gabriel1ll7/Seating-Planner
-**License:** MIT
-
-Looking for feedback and contributors! What features would you find useful?
-```
-
-**URL:** https://reddit.com/r/opensource/submit
-
----
-
-### r/reactjs
-**Title:**
-```
-Built a seating chart planner with React + Konva - feedback welcome!
-```
-
-**Post:**
-```
-Hey r/reactjs!
-
-Built **Seating.Art** - a visual seating chart planner for events using React.
-
-**Tech Stack:**
-- React 18 + TypeScript
-- Konva for canvas rendering
-- Jotai for state management
-- React Query for server state
-- dnd-kit for drag & drop
-- shadcn/ui components
-- Tailwind CSS
-
-**Interesting challenges solved:**
-- Bidirectional highlighting (hover chair → highlight guest in sidebar)
-- Canvas + React reconciliation with Konva
-- Atom splitting for fine-grained reactivity
-- PIN-based auth without traditional auth systems
-
-**Features:**
-- Drag tables/guests around canvas
-- 6-12 seat tables with capacity indicators
-- Shareable URLs with PIN protection
-- Auto-save with 2s debounce
-- Dark mode support
-
-Built it for my son's baptism party - turned into a full-featured event planner!
-
-**GitHub:** https://github.com/gabriel1ll7/Seating-Planner
-
-Would love feedback on the React patterns used. Open to contributions!
-```
-
-**URL:** https://reddit.com/r/reactjs/submit
-
----
-
-### r/webdev
-**Title:**
-```
-Built a seating chart planner - from baptism party to open source project
-```
-
-**Post:**
-```
-Started as a quick tool to plan my son's baptism seating, ended up building a full-stack event planner!
-
-**Seating.Art** - Visual seating chart planner
-
-**Stack:**
-Frontend: React, TypeScript, Konva (canvas), Jotai, Tailwind
-Backend: Express, PostgreSQL, bcrypt for PIN protection
-Build: Vite, Bun
-
-**Features:**
-- 🎨 Drag & drop interface for tables and guests
-- 🔗 Shareable URLs with PIN protection
-- 📱 Responsive (works on mobile)
-- 💾 Auto-save to localStorage + server
-- 🌓 Dark/light themes
-
-**Cool tech decisions:**
-- Used Konva for canvas instead of SVG (better perf with 100+ shapes)
-- Jotai atom splitting for granular canvas updates
-- PIN-based auth instead of full user accounts (simpler UX)
-- JSONB in PostgreSQL for flexible schema
-
-MIT licensed, looking for feedback!
-
-**Repo:** https://github.com/gabriel1ll7/Seating-Planner
-**Demo:** [Deploy and add URL here]
-```
-
-**URL:** https://reddit.com/r/webdev/submit
-
----
-
-### r/typescript
-**Title:**
-```
-Built an event planner with strict TypeScript - lessons learned
-```
-
-**Post:**
-```
-Built **Seating.Art** (seating chart planner) fully in TypeScript - frontend, backend, and shared types.
-
-**Architecture highlights:**
-- Shared types package (`shared/types/venue.ts`)
-- Type-safe Jotai atoms with PrimitiveAtom<Shape>
-- Konva with full TS support
-- Express API with proper type guards
-
-**Interesting patterns:**
-```typescript
-// Atom splitting for type-safe canvas rendering
-const shapeAtomsAtom = splitAtom(baseShapesAtom);
-
-// Type-safe shape rendering
-const AtomRenderer: React.FC<{
-  shapeAtom: PrimitiveAtom<Shape>;
-}> = ({ shapeAtom }) => {
-  const shape = useAtomValue(shapeAtom);
-  if (shape.type === "venue") return <ElementRect />;
-  if (shape.type === "table") return <TableCircle />;
-};
-```
-
-Would love feedback on type safety approaches!
-
-**GitHub:** https://github.com/gabriel1ll7/Seating-Planner
-```
-
-**URL:** https://reddit.com/r/typescript/submit
-
----
+## Reddit
 
 ### r/SideProject
-**Title:**
-```
-Built Seating.Art for my son's baptism - now it's open source!
-```
 
-**Post:**
-```
-**The Story:**
-Was planning my son's baptism party, needed to arrange 80+ guests across tables. Tired of drawing on paper, built a web app instead. Turned into a full-featured event planner!
+**Title:** I got tired of redrawing tables for my son’s baptism party, so I built Seating.Art
 
-**What it is:**
-Visual drag-and-drop seating chart planner for events
+```text
+Every time I moved a guest on paper, I had to figure out who still fit at each table. I wanted to try different arrangements without starting over.
 
-**Features:**
-✅ Canvas-based table arrangement
-✅ Drag guests between tables
-✅ Shareable URLs with PIN protection
-✅ Auto-save (localStorage + server)
-✅ Mobile responsive
-✅ Dark mode
-✅ 100% free & open source
+I built Seating.Art so I could drag guests between tables, move the tables around the room and undo a change if the first arrangement worked better.
 
-**Tech:**
-React, TypeScript, PostgreSQL, Konva canvas, deployed on Fly.io
+It’s open source and self-hosted. What’s the hardest part of putting together a seating chart for your events?
 
-**Use cases:**
-- Weddings
-- Corporate events
-- Conferences
-- Family gatherings
-- Restaurant reservations
-
-**Next features** (if people want them):
-- PDF export
-- CSV bulk import
-- Real-time collaboration
-- Floor plan backgrounds
-
-**Try it:** [Add live URL]
-**GitHub:** https://github.com/gabriel1ll7/Seating-Planner
-
-Would love to hear what features you'd find useful!
-```
-
-**URL:** https://reddit.com/r/SideProject/submit
-
----
-
-## 🔶 Hacker News (news.ycombinator.com)
-
-### Show HN Submission
-
-**Title:**
-```
-Show HN: Seating.Art – Open-source seating chart planner for events
-```
-
-**URL to submit:**
-```
 https://github.com/gabriel1ll7/Seating-Planner
 ```
 
-**Suggested comment (post as first comment):**
-```
-Hey HN!
+### r/opensource
 
-Built this for my son's baptism party when I got frustrated drawing tables on paper.
+**Title:** Seating.Art: an MIT-licensed seating chart planner you can self-host
 
-Seating.Art is a visual seating chart planner with:
-- Drag-and-drop canvas (Konva + React)
-- Circular tables with 6-12 seats
-- PIN-protected shareable URLs
-- Auto-save to localStorage + PostgreSQL
-- Mobile responsive
+```text
+I built Seating.Art for my son’s baptism party. You can run it with Docker Compose and PostgreSQL 16, lay out the room and seat guests at tables of 6–12.
 
-Tech stack: React, TypeScript, Jotai (state), Express, PostgreSQL, deployed on Fly.io
+A venue’s public link shows the chart and guest names. Editing a new venue requires a separate key. I’d especially like feedback on whether that distinction is clear when you create your first chart.
 
-Open source (MIT). Looking for feedback on the architecture and feature ideas!
-
-What would make this useful for your events?
+Setup: https://github.com/gabriel1ll7/Seating-Planner#quick-start
 ```
 
-**Submit:** https://news.ycombinator.com/submit
+### r/reactjs
 
-**Tips:**
-- Post between 8-10 AM EST for best visibility
-- Engage with comments quickly
-- Be ready for technical questions
+**Title:** How would you handle undo in a React seating chart editor?
 
----
+```text
+I built Seating.Art with React 18, TypeScript, Konva and Jotai. You can drag a table across the room or move a guest to another table. The editor supports 50 steps of undo and redo.
 
-## 🚀 Product Hunt (producthunt.com)
+I’d love feedback on the editor. When a single drag changes several seats, what would you expect one click on Undo to reverse?
 
-**Product Name:**
-```
-Seating.Art
+https://github.com/gabriel1ll7/Seating-Planner
 ```
 
-**Tagline (60 chars):**
-```
-Beautiful seating chart planner for events
-```
+### r/webdev
 
-**Description:**
-```
-Plan perfect seating arrangements for weddings, conferences, and celebrations with an elegant drag-and-drop interface.
+**Title:** Two tabs, one seating chart: handling conflicting saves in Seating.Art
 
-🎨 Visual canvas for arranging tables and guests
-🔐 PIN-protected shareable URLs for collaboration
-💾 Auto-save to never lose your work
-📱 Works on desktop and mobile
-🌓 Beautiful dark and light themes
-🆓 100% free and open source
+```text
+Imagine moving a guest in one tab while another tab still has yesterday’s seating chart open. If the stale tab saves, should the latest arrangement disappear?
 
-Built from a real need - started as a tool for planning my son's baptism party, evolved into a full-featured event planner.
+In Seating.Art, the Express API rejects a stale revision with HTTP 409. The editor asks you to reload rather than overwrite newer changes. GitHub Actions tests that response over HTTP using Docker Compose and PostgreSQL.
 
-Perfect for:
-- Wedding planners
-- Event coordinators
-- Corporate events
-- Family gatherings
-- Restaurant reservations
+How would you explain that conflict to someone in the middle of planning an event?
 
-Tech: React, TypeScript, PostgreSQL, Konva canvas
+https://github.com/gabriel1ll7/Seating-Planner
 ```
 
-**First Comment (when you launch):**
-```
-Hey Product Hunt! 👋
+### r/typescript
 
-I'm the maker of Seating.Art. Built this to solve my own problem planning my son's baptism party seating.
+**Title:** How would you model offline drafts and save conflicts in TypeScript?
 
-What started as a weekend project turned into something friends and family use for their events!
+```text
+I’m building Seating.Art, a seating chart planner with a React and TypeScript editor. An unsaved draft can stay on the device while offline. When the editor reconnects, a newer venue revision on the server can prevent that draft from being saved.
 
-Happy to answer any questions about:
-- The tech stack (React + Konva canvas)
-- Why PIN-based auth instead of accounts
-- Feature roadmap
-- Open source contribution
+I’d welcome feedback on how to represent those states in TypeScript. What would you model separately so the UI doesn’t confuse “saved locally” with “saved on the server”?
 
-What features would make this useful for YOUR events?
+https://github.com/gabriel1ll7/Seating-Planner
 ```
 
-**URL:** https://www.producthunt.com/posts/new
+## Hacker News
 
-**Tips:**
-- Launch on a Tuesday, Wednesday, or Thursday
-- Have 5-10 friends ready to upvote in first hour
-- Respond to ALL comments quickly
+**Title:** Show HN: Seating.Art – A self-hosted seating chart planner
 
----
+**URL:** https://github.com/gabriel1ll7/Seating-Planner
 
-## 💬 Discord/Slack Communities
+**First comment**
 
-### React Community Discord
-**Channel:** #show-your-work
+```text
+I started this while planning my son’s baptism party. I was drawing tables on paper and wanted to move people around without erasing half the chart.
 
-**Message:**
-```
-Built a seating chart planner with React + Konva! 🎨
+Seating.Art uses React, Konva and Jotai for the editor. Bun serves the built frontend and an Express 5 API. Docker Compose runs the app alongside PostgreSQL 16.
 
-Seating.Art - drag-and-drop event seating planner
+You can try it locally with fictional guests. Open the same venue in two tabs and save a change in each. The second save should hit a revision conflict rather than silently replace the first.
 
-Features Konva canvas, Jotai state management, PIN-protected sharing, and auto-save.
-
-Started as a tool for my son's baptism, now open source!
-
-GitHub: https://github.com/gabriel1ll7/Seating-Planner
-
-Would love feedback on the React patterns used!
+I’d be interested in how you’d help someone reconcile the two layouts.
 ```
 
----
+## Product Hunt
 
-### TypeScript Community Discord
-**Channel:** #showcase
+**Name:** Seating.Art
 
-**Message:**
-```
-Built a full-stack TypeScript project: Seating.Art 🪑
+**Tagline:** Drag guests into place on a self-hosted seating chart
 
-Event seating planner with strict types throughout - frontend, backend, and shared types package.
+**Description**
 
-Interesting patterns:
-- Type-safe Jotai atoms with PrimitiveAtom<Shape>
-- Shared types between client/server
-- Konva with full TS support
-
-Open source: https://github.com/gabriel1ll7/Seating-Planner
-
-Looking for feedback on the type architecture!
+```text
+Lay out a room, set 6–12 seats per table and drag guests between tables. Undo a last-minute swap or share a public, read-only chart that includes guest names. Seating.Art is open source and runs on your own server with Docker Compose and PostgreSQL.
 ```
 
----
+**Maker comment**
 
-## 🐦 Twitter/X
-
-**Thread:**
-
-```
-🧵 Built Seating.Art - an open-source seating chart planner for events
-
-Started when I needed to plan my son's baptism party. Got tired of drawing tables on paper. Built a web app instead.
-
-Now it's a full-featured event planner!
-
-🔗 https://github.com/gabriel1ll7/Seating-Planner
-
-1/6
+```text
+I built Seating.Art because I kept redrawing the seating chart for my son’s baptism party. Now I can try a different table arrangement and undo it if the original worked better. What’s the first thing you change when a guest cancels at the last minute?
 ```
 
-```
-🎨 Features:
-• Drag-and-drop canvas for tables & guests
-• Circular tables with 6-12 adjustable seats
-• PIN-protected shareable URLs
-• Auto-save (never lose work)
-• Dark/light mode
-• Mobile responsive
+## Discord and Slack
 
-Perfect for weddings, conferences, any event with assigned seating!
+**React communities**
 
-2/6
+```text
+I built a seating chart editor with React, Konva and Jotai. I’d love a second set of eyes on how the editor handles dragging guests between tables and undoing moves. Code and setup: https://github.com/gabriel1ll7/Seating-Planner
 ```
 
-```
-⚡ Tech Stack:
-• React 18 + TypeScript
-• Konva for canvas rendering
-• Jotai for state management
-• PostgreSQL + Express backend
-• Deployed on Fly.io
+**TypeScript communities**
 
-100% open source (MIT license)
-
-3/6
+```text
+How do you distinguish an offline draft from a rejected save in your types? I’m working on that problem in Seating.Art, a self-hosted seating chart planner. Feedback welcome: https://github.com/gabriel1ll7/Seating-Planner
 ```
 
-```
-🤔 Interesting tech decisions:
+## X / Twitter
 
-Why Konva instead of SVG?
-→ Better performance with 100+ shapes
+**Thread**
 
-Why PIN-based auth?
-→ Simpler UX than traditional accounts
+```text
+1/3 I kept redrawing tables on paper for my son’s baptism party. So I built Seating.Art, an open-source seating chart planner you can self-host.
 
-Why Jotai?
-→ Atom splitting for fine-grained canvas updates
-
-4/6
+https://github.com/gabriel1ll7/Seating-Planner
 ```
 
-```
-📋 Roadmap (if people want it):
-• PDF/PNG export
-• CSV bulk import for guests
-• Real-time collaboration
-• Floor plan backgrounds
-• Auto-arrange algorithms
-
-Open to feature requests!
-
-5/6
+```text
+2/3 Drag tables around the room, choose 6–12 seats per table and move guests between them. Prefer the old arrangement? The editor supports 50 steps of undo and redo.
 ```
 
-```
-Want to contribute? Open source and looking for:
-• Bug reports
-• Feature ideas
-• PRs welcome!
+```text
+3/3 Run it with Docker Compose and PostgreSQL. Try a chart with fictional guests first: public links show guest names. Keep the edit key separate.
 
-🔗 Repo: https://github.com/gabriel1ll7/Seating-Planner
-📄 Docs: Comprehensive README + contributing guide
-
-⭐ Star if you find it useful!
-
-6/6
+https://github.com/gabriel1ll7/Seating-Planner#quick-start
 ```
 
-**Hashtags:**
-```
-#opensource #react #typescript #buildinpublic #indiehacker #webdev #eventplanning #reactjs
-```
+## DEV Community, Hashnode and Medium
 
----
+**Title:** What happens when two tabs save the same seating chart?
 
-## 📺 Dev.to
+**Tags:** `react`, `typescript`, `opensource`, `showdev`
 
-**Title:**
-```
-Building Seating.Art: A Visual Event Planner with React and Konva
-```
-
-**Tags:**
-```
-react, typescript, opensource, showdev
-```
-
-**Article:**
 ```markdown
-# Building Seating.Art: From Baptism Party to Open Source Project
+I started [Seating.Art](https://github.com/gabriel1ll7/Seating-Planner) because I was tired of drawing tables on paper for my son’s baptism party. Moving a guest is easier on a canvas. Keeping two copies of that canvas in sync is another problem.
 
-## The Problem
+## One guest, two tables
 
-I needed to plan seating for my son's baptism party. 80+ guests, multiple tables, lots of family dynamics to consider.
+Open a venue in two tabs. Both start with the same revision. In the first tab, move Alex to table two and save. In the second, move Alex to table three and save.
 
-Drawing on paper? Too messy.
-Excel spreadsheets? Not visual enough.
-Existing tools? Either paid, clunky, or overkill.
+The second tab has no idea about the first move. Accepting its copy of the chart would erase a decision someone just made.
 
-So I built my own.
+## Rejecting a stale save
 
-## The Solution
+The Express API checks the revision and responds with HTTP 409 Conflict when the client is behind. The editor prompts you to reload. That protects the newer chart, but it doesn’t merge the two arrangements. You may need to repeat your move.
 
-[Seating.Art](https://github.com/gabriel1ll7/Seating-Planner) - a visual drag-and-drop seating chart planner.
+## Testing the boundary
 
-![Screenshot](add-screenshot-here)
+GitHub Actions runs lint, type checks, frontend and backend builds, and tests. A second job starts the app and PostgreSQL with Docker Compose, reapplies the schema and tests the API over HTTP. It saves a change, retries the same revision and checks for HTTP 409. It also checks that failed PIN attempts are rate-limited per client IP.
 
-## Tech Stack
-
-**Frontend:**
-- React 18 + TypeScript
-- Konva for canvas rendering
-- Jotai for state management
-- shadcn/ui + Tailwind CSS
-- React Query
-
-**Backend:**
-- Express + TypeScript
-- PostgreSQL with JSONB
-- bcrypt for PIN protection
-- Deployed on Fly.io
-
-## Interesting Technical Decisions
-
-### 1. Canvas vs SVG
-
-Chose Konva (canvas) over SVG because:
-- Better performance with 100+ shapes
-- Built-in transformer for resizing
-- Smooth drag interactions
-
-### 2. PIN-based Auth
-
-Instead of traditional user accounts:
-- Generate 4-digit PIN per venue
-- Store bcrypt hash in DB
-- Share URL + PIN for collaboration
-- Much simpler UX
-
-### 3. Jotai Atom Splitting
-
-```typescript
-// Split base shapes into individual atoms
-const shapeAtomsAtom = splitAtom(baseShapesAtom);
-
-// Each shape updates independently
-const TableCircle = ({ shapeAtom }) => {
-  const [shape, setShape] = useAtom(shapeAtom);
-  // Only this table re-renders on change
-};
+You can [run the app locally](https://github.com/gabriel1ll7/Seating-Planner#quick-start) and try the two-tab example with fictional guests. What would you want to see before deciding whether to reload?
 ```
 
-### 4. Bidirectional Highlighting
+## YouTube walkthrough
 
-Hover a chair → highlights guest in sidebar
-Hover guest in sidebar → highlights chair on canvas
+**Title:** Plan a room and seat guests with Seating.Art | React + Konva
 
-Implemented with a `hoveredGuestIdAtom` that both components observe.
+**Description**
 
-## Features
+```text
+I built Seating.Art to plan my son’s baptism party. Here’s how to lay out a room, set table sizes, move guests and undo a seating change.
 
-✅ Visual canvas with zoom/pan
-✅ Drag-and-drop for tables and guests
-✅ 6-12 seat tables with capacity indicators
-✅ Shareable URLs with PIN protection
-✅ Auto-save to localStorage + server
-✅ Mobile responsive
-✅ Dark/light mode
+Use fictional names when you try it: a venue’s public read-only link includes guest names. Keep the separate edit key somewhere safe.
 
-## Lessons Learned
-
-1. **Start with a real problem** - Building for myself made decisions easy
-2. **Canvas is powerful** - Konva made complex interactions simple
-3. **Keep it simple** - PIN auth vs full accounts saved weeks
-4. **TypeScript everywhere** - Shared types between client/server paid off
-
-## Open Source
-
-Released under MIT license. Looking for:
-- Bug reports
-- Feature requests
-- Contributors
-
-⭐ Star on GitHub: https://github.com/gabriel1ll7/Seating-Planner
-
-## What's Next?
-
-Potential features if people want them:
-- PDF export
-- CSV bulk import
-- Real-time collaboration
-- Floor plan backgrounds
-
-What would YOU find useful?
-
----
-
-*Built this for my son's baptism. Now you can use it for your events too!*
+Docker Compose setup: https://github.com/gabriel1ll7/Seating-Planner#quick-start
+Source code (MIT): https://github.com/gabriel1ll7/Seating-Planner
 ```
 
-**Publish:** https://dev.to/new
+## Email to event planning communities
 
----
+**Subject:** A seating chart you can rearrange without redrawing the room
 
-## 🎥 YouTube (if you make a demo video)
+```text
+Hi there,
 
-**Title:**
-```
-Building a Seating Chart Planner with React + Konva | Open Source Project
-```
+I built Seating.Art while planning my son’s baptism party. It lets you move tables around a room and drag guests from one table to another when plans change.
 
-**Description:**
-```
-I built Seating.Art - an open-source visual seating chart planner for events using React and Konva canvas.
+It’s open source and needs to run on a computer or server you manage. Setup instructions are here: https://github.com/gabriel1ll7/Seating-Planner#quick-start
 
-🔗 GitHub: https://github.com/gabriel1ll7/Seating-Planner
-🔗 Live Demo: [Add URL]
+If you try it, start with fictional names. Anyone who can open the public chart link can see the guest names.
 
-TIMESTAMPS:
-0:00 - Why I built this
-1:30 - Demo walkthrough
-5:00 - Tech stack overview
-8:00 - Interesting code patterns
-12:00 - How to contribute
+What would make this more useful for the events you organize?
 
-TECH STACK:
-- React 18 + TypeScript
-- Konva for canvas rendering
-- Jotai for state management
-- PostgreSQL + Express
-- Deployed on Fly.io
-
-Perfect for weddings, conferences, and any event with assigned seating!
-
-⭐ Star the repo if you find it useful!
-
-#react #typescript #opensource #webdev #eventplanning
+Thanks for taking a look!
 ```
 
----
+## Indie Hackers
 
-## 📧 Email to Event Planning Communities
+**Title:** From a paper seating chart to a self-hosted app
 
-**Subject:**
+```text
+I started Seating.Art to solve a problem at home: rearranging tables for my son’s baptism party. The editor lets you drag guests into seats, but there’s a step before anyone can move their first guest: setting up the app.
+
+I’ve published the code under the MIT license with a Docker Compose quick start. For those of you who build self-hosted tools for nontechnical users, how do you help an organizer get started when someone else runs the server?
+
+https://github.com/gabriel1ll7/Seating-Planner#quick-start
 ```
-Free open-source seating chart planner for your events
-```
-
-**Body:**
-```
-Hi [Community],
-
-I recently built an open-source seating chart planner that might be useful for your events.
-
-Seating.Art is a free, visual drag-and-drop tool for planning seating arrangements.
-
-Features:
-- Visual canvas for arranging tables and guests
-- Shareable URLs for collaboration
-- Works on desktop and mobile
-- Completely free (no premium upsells)
-- Your data stays private
-
-I built it for my son's baptism party and figured others might find it useful!
-
-Try it: [Add live URL when deployed]
-GitHub: https://github.com/gabriel1ll7/Seating-Planner
-
-Would love your feedback!
-```
-
----
-
-## 🎯 Indie Hackers
-
-**Title:**
-```
-Launched: Seating.Art - Open-source event seating planner
-```
-
-**Post:**
-```
-**What:** Visual seating chart planner for events
-
-**Why:** Built it for my son's baptism, realized it could help others
-
-**Tech:** React, TypeScript, PostgreSQL, deployed on Fly.io
-
-**Business Model:** None! Open source (MIT). Just solving a problem.
-
-**Stats:**
-- Built in [X] weeks
-- [X] lines of code
-- Costs $0/month to run (Fly.io free tier)
-
-**What's working:**
-- Clean, intuitive UI
-- Mobile responsive
-- Auto-save (never lose work)
-
-**Challenges:**
-- Konva + React reconciliation was tricky
-- Making canvas accessible
-- Handling concurrent edits
-
-**Next steps:**
-- Get feedback
-- Add requested features
-- Maybe launch a paid hosted version?
-
-Open to advice from experienced IH members!
-
-🔗 https://github.com/gabriel1ll7/Seating-Planner
-
-What features would make this worth paying for?
-```
-
-**URL:** https://www.indiehackers.com/post/new
-
----
-
-## 📊 Summary of Platforms
-
-### High Impact (Post First):
-1. ✅ **Reddit r/SideProject** - Best for personal stories
-2. ✅ **Hacker News** - Best for tech-savvy audience
-3. ✅ **Product Hunt** - Best for visibility (plan launch day)
-4. ✅ **Dev.to** - Best for detailed technical article
-
-### Medium Impact:
-5. **Reddit r/reactjs** - Targeted React developers
-6. **Reddit r/opensource** - Open source community
-7. **Twitter/X** - Thread for developer audience
-8. **Indie Hackers** - Builder community
-
-### Lower Impact but Worth It:
-9. **Discord communities** - Quick shares
-10. **Dev.to alternatives** (Hashnode, Medium)
-
----
-
-## 🎯 Posting Strategy
-
-**Week 1:**
-- Day 1: Reddit r/SideProject
-- Day 2: Dev.to article
-- Day 3: Twitter thread
-- Day 4: Reddit r/reactjs
-
-**Week 2:**
-- Day 1: Hacker News (Show HN)
-- Day 2: Indie Hackers
-- Day 3: Reddit r/opensource
-
-**Week 3:**
-- Launch on Product Hunt (requires preparation)
-
-**Tips:**
-- Don't spam all at once
-- Engage with EVERY comment
-- Be humble and ask for feedback
-- Share metrics/lessons learned in updates
-
----
-
-## 📝 Quick Copy-Paste Links
-
-All promotional text is ready above. Just:
-1. Copy the text for each platform
-2. Paste into the submission form
-3. Add your live demo URL when ready
-4. Hit submit!
-
-Good luck! 🚀

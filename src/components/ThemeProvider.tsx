@@ -26,14 +26,35 @@ const initialState: ThemeProviderState = {
 
 const ThemeProviderContext = createContext<ThemeProviderState>(initialState);
 
+const isTheme = (value: unknown): value is Theme =>
+  value === "dark" || value === "light" || value === "system";
+
+// Browser storage can be blocked, and then even reading the property throws
+export const readStoredTheme = (storageKey: string, fallback: Theme): Theme => {
+  try {
+    const stored = localStorage.getItem(storageKey);
+    return isTheme(stored) ? stored : fallback;
+  } catch {
+    return fallback;
+  }
+};
+
+export const storeTheme = (storageKey: string, theme: Theme): void => {
+  try {
+    localStorage.setItem(storageKey, theme);
+  } catch {
+    // The theme still applies until the page is reloaded
+  }
+};
+
 export function ThemeProvider({
   children,
   defaultTheme = "system",
   storageKey = "vite-ui-theme",
   ...props
 }: ThemeProviderProps) {
-  const [theme, setTheme] = useState<Theme>(
-    () => (localStorage.getItem(storageKey) as Theme) || defaultTheme,
+  const [theme, setTheme] = useState<Theme>(() =>
+    readStoredTheme(storageKey, defaultTheme),
   );
 
   useEffect(() => {
@@ -56,7 +77,7 @@ export function ThemeProvider({
   const value = {
     theme,
     setTheme: (theme: Theme) => {
-      localStorage.setItem(storageKey, theme);
+      storeTheme(storageKey, theme);
       setTheme(theme);
     },
   };

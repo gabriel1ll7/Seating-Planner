@@ -1,366 +1,112 @@
-# Seating.Art 🪑✨
+# Seating.Art
 
-> **A beautiful, intuitive visual seating chart planner for events of all sizes.**
+[![CI](https://github.com/gabriel1ll7/Seating-Planner/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/gabriel1ll7/Seating-Planner/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/github/license/gabriel1ll7/Seating-Planner)](LICENSE)
 
-Plan your perfect seating arrangement with an elegant drag-and-drop interface. From intimate family gatherings to large weddings and corporate events, Seating.Art makes organizing your guests effortless and enjoyable.
+**Stack:**
+[![TypeScript 5](https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+[![React 18](https://img.shields.io/badge/React-18-20232A?logo=react)](https://react.dev/)
+[![PostgreSQL 16](https://img.shields.io/badge/PostgreSQL-16-4169E1?logo=postgresql&logoColor=white)](https://www.postgresql.org/docs/16/)
+[![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)](https://docs.docker.com/compose/)
+[![Bun 1.4](https://img.shields.io/badge/Bun-1.4-14151A?logo=bun)](https://bun.sh/)
 
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](https://opensource.org/licenses/MIT)
-[![GitHub issues](https://img.shields.io/github/issues/gabriel1ll7/Seating-Planner)](https://github.com/gabriel1ll7/Seating-Planner/issues)
-[![GitHub last commit](https://img.shields.io/github/last-commit/gabriel1ll7/Seating-Planner)](https://github.com/gabriel1ll7/Seating-Planner/commits/main)
-[![Made with React](https://img.shields.io/badge/Made%20with-React-61DAFB?logo=react)](https://reactjs.org/)
-[![TypeScript](https://img.shields.io/badge/TypeScript-007ACC?logo=typescript&logoColor=white)](https://www.typescriptlang.org/)
+Seating.Art is a self-hosted seating chart planner. Lay out a room, seat guests and share a read-only chart with the people setting up your event.
 
----
+- **Arrange the room.** Drag tables and venue elements around the canvas. Switch between light and dark themes.
+- **Seat guests.** Drag names from the sidebar or move guests between tables. Tables seat 6–12 people. Shrinking or removing a table returns displaced guests to the unassigned list.
+- **Undo and redo** up to 50 steps with the header buttons or keyboard shortcuts.
+- **Save without overwriting another editor.** The app retains unsaved drafts offline. If another editor saves first, a conflict banner offers to reload the latest version instead of silently replacing it.
+- **Run it yourself.** Docker Compose starts the app and PostgreSQL together.
 
-## 🎉 The Story
+> **Before sharing:** Anyone with the venue URL can read the chart, including guest names. Only give the separate edit key to trusted editors. Back it up in a password manager: the server cannot recover a lost key.
 
-I built this app to plan the seating arrangement for my son's baptism party. What started as a weekend project to avoid drawing tables on paper became a fully-featured event planner that friends and family now use for their own celebrations.
+## Quick start
 
-Whether you're organizing a baptism, wedding, conference, or dinner party, Seating.Art helps you visualize and perfect your seating arrangements with ease.
+Clone the repository, then choose Docker Compose to run the app or Bun to work on the code.
 
----
-
-## ✨ Features
-
-### 🎨 **Visual Canvas**
-- **Interactive canvas** with zoom, pan, and drag-and-drop
-- **Circular tables** with 6-12 adjustable seats
-- **Custom venue elements** for bars, dance floors, DJ booths, and more
-- **Venue space boundary** to define your event area
-- **Real-time visual feedback** with hover highlights and tooltips
-- **Keyboard shortcuts** (Ctrl+0 to fit all, Delete to remove, Alt+drag to pan)
-
-### 👥 **Guest Management**
-- **Drag-and-drop** guests between tables
-- **Quick-add** guests directly from the sidebar
-- **Bidirectional highlighting** between canvas and guest list
-- **Capacity indicators** showing filled/total seats per table
-- **Unassigned guests** section for easy organization
-- **Guest search** by hovering over chairs or names
-
-### 🔐 **Collaboration**
-- **Shareable URLs** with unique slugs (e.g., `happy-table-742`)
-- **PIN protection** for edit access
-- **View-only mode** by default for shared links
-- **Auto-save** to localStorage and server (2-second debounce)
-- **Offline support** with localStorage fallback
-
-### 🎨 **Beautiful UI**
-- **Dark/Light mode** with system preference detection
-- **Responsive design** optimized for desktop and mobile
-- **Paper-texture** aesthetic throughout
-- **Toast notifications** for all actions
-- **Smooth animations** and transitions
-- **Mobile-friendly** sidebar with sheet overlay
-
-### 💾 **Persistence**
-- **Automatic saving** with visual status indicator
-- **PostgreSQL backend** for reliable data storage
-- **localStorage caching** for instant loads
-- **Last venue** auto-loads on return visit
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- **Bun** (recommended) or **Node.js** 18+
-- **PostgreSQL** 14+
-
-### Local Development
-
-1. **Clone the repository**
-   ```bash
-   git clone https://github.com/yourusername/seating-art.git
-   cd seating-art
-   ```
-
-2. **Install dependencies**
-   ```bash
-   bun install
-   cd server && bun install && cd ..
-   ```
-
-3. **Set up the database**
-
-   Create a PostgreSQL database and update `server/.env`:
-   ```env
-   DATABASE_URL="postgresql://USER:PASSWORD@localhost:5432/seating_art"
-   PORT=3000
-   ```
-
-   Initialize the database schema:
-   ```bash
-   bun run db:init
-   ```
-
-4. **Start development servers**
-   ```bash
-   # Start both frontend and backend concurrently
-   bun run dev
-
-   # Or start them separately:
-   bun run dev:frontend  # Frontend on http://localhost:8080
-   bun run dev:backend   # Backend on http://localhost:3000
-   ```
-
-5. **Open your browser**
-
-   Navigate to `http://localhost:8080` and start planning!
-
----
-
-## 🌐 Deployment
-
-### Deploy to Fly.io (Recommended)
-
-1. **Install Fly CLI**
-   ```bash
-   curl -L https://fly.io/install.sh | sh
-   ```
-
-2. **Login to Fly**
-   ```bash
-   fly auth login
-   ```
-
-3. **Create a Fly app**
-   ```bash
-   fly launch
-   # Follow the prompts, use the included fly.toml
-   ```
-
-4. **Create a PostgreSQL database**
-   ```bash
-   fly postgres create
-   fly postgres attach <your-postgres-app>
-   ```
-
-5. **Deploy**
-   ```bash
-   fly deploy
-   ```
-
-6. **Initialize the database**
-   ```bash
-   fly ssh console
-   cd server && bun run db:init
-   ```
-
-Your app will be live at `https://your-app-name.fly.dev`!
-
-### Deploy to Other VPS (DigitalOcean, AWS, etc.)
-
-1. **Build the application**
-   ```bash
-   bun run build          # Frontend
-   bun run build:backend  # Backend
-   ```
-
-2. **Set up PostgreSQL** on your VPS and create a database
-
-3. **Configure environment variables**
-
-   Create `server/.env` on your server:
-   ```env
-   DATABASE_URL="postgresql://USER:PASSWORD@localhost:5432/seating_art"
-   PORT=3000
-   NODE_ENV=production
-   ```
-
-4. **Initialize the database**
-   ```bash
-   cd server && bun run db:init
-   ```
-
-5. **Start the server**
-   ```bash
-   cd server && bun run src/index.ts
-   ```
-
-6. **Set up a reverse proxy** (nginx/caddy)
-
-   Example nginx config:
-   ```nginx
-   server {
-       listen 80;
-       server_name your-domain.com;
-
-       location / {
-           proxy_pass http://localhost:3000;
-           proxy_http_version 1.1;
-           proxy_set_header Upgrade $http_upgrade;
-           proxy_set_header Connection 'upgrade';
-           proxy_set_header Host $host;
-           proxy_cache_bypass $http_upgrade;
-       }
-   }
-   ```
-
-7. **Use PM2** for process management (optional)
-   ```bash
-   npm install -g pm2
-   pm2 start server/src/index.ts --interpreter bun
-   pm2 save
-   pm2 startup
-   ```
-
-### Docker Deployment
-
-```bash
-# Build the image
-docker build -t seating-art .
-
-# Run the container
-docker run -p 8080:8080 \
-  -e DATABASE_URL="postgresql://USER:PASSWORD@host:5432/db" \
-  seating-art
+```sh
+git clone https://github.com/gabriel1ll7/Seating-Planner.git
+cd Seating-Planner
 ```
 
----
+### Self-host with Docker Compose
 
-## 🛠️ Tech Stack
+Install Docker with the Compose plugin. For a **new database**, generate a password with `openssl rand -hex 32`. Save it as `POSTGRES_PASSWORD` in a private `.env` file beside `docker-compose.yml`, using `NAME=value` syntax. Keep this file out of Git. For an existing volume, use its current database password and [upgrade the schema](#database-initialization-and-upgrades) before starting the new app.
 
-### Frontend
-- **React** 18 - UI framework
-- **TypeScript** - Type safety
-- **Vite** - Build tool
-- **Jotai** - State management
-- **Konva** - Canvas rendering
-- **shadcn/ui** - UI components
-- **Tailwind CSS** - Styling
-- **React Query** - Server state
-- **dnd-kit** - Drag and drop
-
-### Backend
-- **Express** - Web framework
-- **PostgreSQL** - Database
-- **bcrypt** - PIN hashing
-- **TypeScript** - Type safety
-
-### DevOps
-- **Bun** - JavaScript runtime & package manager
-- **Docker** - Containerization
-- **Fly.io** - Deployment platform
-
----
-
-## 📖 Usage Guide
-
-### Creating Your First Seating Chart
-
-1. **Define Your Venue**
-   - Click "Draw Event Space" to set boundaries
-   - Drag the corners to resize
-
-2. **Add Tables**
-   - Click "Add Table" to create circular tables
-   - Drag tables to position them
-   - Use +/- buttons to adjust seat count (6-12 seats)
-
-3. **Assign Guests**
-   - **Option A:** Click any chair on a table
-   - **Option B:** Type names in the sidebar and press Enter
-   - **Option C:** Drag guests from "Unassigned" to tables
-
-4. **Add Decorations**
-   - Click "Add Custom Element" for bars, dance floors, etc.
-   - Drag to position, resize by selecting and dragging corners
-   - Double-click to rename elements
-
-5. **Share Your Plan**
-   - Copy the URL from your browser
-   - Share with collaborators
-   - They'll need your PIN to make edits
-
-### Tips & Tricks
-
-- **Zoom:** Use mouse wheel or +/- buttons
-- **Pan:** Hold Alt and drag, or drag the background
-- **Fit All:** Press Ctrl+0 (Cmd+0 on Mac) to center everything
-- **Delete:** Select a shape and press Delete key
-- **Lock Venue Space:** Prevent accidental moves of your boundary
-- **Hover Highlighting:** Hover over guests or chairs to see connections
-
----
-
-## 🔮 Future Features
-
-These features aren't built yet, but I'd love to add them if there's enough interest:
-
-- 📊 **Export & Print** - PDF/PNG export for printing or sharing
-- ↩️ **Undo/Redo** - Full history of changes
-- 📋 **Bulk Import** - CSV upload for large guest lists
-- 🔄 **Real-time Collaboration** - Multiple people editing simultaneously
-- 🖼️ **Floor Plan Upload** - Use your venue's actual floor plan as background
-- 🍽️ **Dietary Restrictions** - Track guest dietary needs and allergies
-- 🤖 **Auto-Arrange** - AI-powered seating suggestions based on relationships
-- 🔍 **Guest Search** - Filter and find guests quickly
-- 📐 **More Table Shapes** - Square, rectangle, banquet, and custom shapes
-- 📝 **Notes & Annotations** - Add reminders and comments to tables
-- 🎭 **Table Templates** - Pre-configured layouts for common venue types
-- 📊 **Analytics** - Insights on seating capacity and utilization
-- 📱 **Mobile App** - Native iOS/Android apps
-
-**Want one of these features?** [Open an issue](https://github.com/yourusername/seating-art/issues) and let me know!
-
----
-
-## 🤝 Contributing
-
-Contributions are welcome! Whether it's:
-
-- 🐛 Bug reports
-- 💡 Feature requests
-- 📖 Documentation improvements
-- 🔧 Code contributions
-
-Please feel free to open an issue or submit a pull request.
-
-### Development Workflow
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/amazing-feature`)
-3. Make your changes
-4. Commit with clear messages (`git commit -m 'Add amazing feature'`)
-5. Push to your fork (`git push origin feature/amazing-feature`)
-6. Open a Pull Request
-
----
-
-## 📝 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-```
-MIT License
-
-Copyright (c) 2025
-
-Permission is hereby granted, free of charge, to any person obtaining a copy
-of this software and associated documentation files (the "Software"), to deal
-in the Software without restriction, including without limitation the rights
-to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
-copies of the Software, and to permit persons to whom the Software is
-furnished to do so, subject to the following conditions:
-
-The above copyright notice and this permission notice shall be included in all
-copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
-IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
-FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
-AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
-LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
-OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
-SOFTWARE.
+```sh
+docker compose up --build -d
+docker compose ps
 ```
 
----
+Open [http://127.0.0.1:8080](http://127.0.0.1:8080). The app listens on the host's loopback interface. To serve it beyond this machine, [configure an HTTPS reverse proxy](#reverse-proxy-and-production-security). To stop the stack without removing the database volume, run `docker compose down`.
 
-## 🙏 Acknowledgments
+### Local development with Bun
 
-- Built for my son's baptism celebration
-- Inspired by the need for better event planning tools
-- Thanks to the open-source community for the amazing tools and libraries
+Use Bun 1.4.0, PostgreSQL 16 and the `createdb` and `psql` clients. Stop the Compose app first if it's using port 8080. Install dependencies from the repository root:
+
+```sh
+bun install --frozen-lockfile
+(cd server && bun install --frozen-lockfile)
+```
+
+The following example assumes your local PostgreSQL role can connect to `localhost:5432` and create databases. If you already have a development database, skip `createdb` and export its connection URL instead.
+
+```sh
+createdb -h localhost -p 5432 seating_art
+export DATABASE_URL='postgresql://localhost:5432/seating_art'
+psql "$DATABASE_URL" -f server/src/sql/init_db.sql
+bun run dev
+```
+
+Open [http://localhost:8080](http://localhost:8080). Vite serves the editor on port 8080 and the Express API runs on port 3000. Keep `DATABASE_URL` available in the shell that starts the API.
+
+## Database initialization and upgrades
+
+For a new standalone database or an existing installation, run the schema script from the repository root with `DATABASE_URL` pointing to the target database. For an upgrade, back up the database and stop writes first. Run this from an environment that can reach PostgreSQL; you don't need to expose the database port publicly.
+
+```sh
+psql "$DATABASE_URL" -f server/src/sql/init_db.sql
+```
+
+The script is safe to rerun. It creates the `venues` table if needed and adds the `revision` column to older tables without deleting charts. **Reusing a PostgreSQL volume does not rerun first-start initialization scripts.** Apply the upgrade explicitly before starting the updated app. The `server` package's `db:init` script targets a fixed local database on port 5433, so use the command above for other connections.
+
+## Reverse proxy and production security
+
+- **Use HTTPS.** Terminate TLS at a reverse proxy such as Caddy or Nginx and forward requests to `127.0.0.1:8080`. Keep the app and database off the public network.
+- **Configure client IPs.** Compose binds `127.0.0.1:8080:8080` and defaults to `TRUST_PROXY=1` for one reverse proxy on the host. Configure that proxy to **overwrite** `X-Forwarded-For` with the actual client IP. With `TRUST_PROXY=1`, untrusted local callers can spoof this header by connecting directly over loopback. The API uses the client IP to rate-limit venue creation and failed edit-key or PIN attempts. Outside Compose, the server defaults to `TRUST_PROXY=false`.
+- **Keep the default same-origin setup** unless a separate frontend needs access. For cross-origin requests, set `CORS_ORIGIN` to the trusted frontend origin. CORS does not make a public venue private.
+- **Treat venue links as public.** A venue path such as `/slug` grants read access, including guest names. If viewing must be private, restrict access at the proxy or network level.
+- **Back up the edit key.** Reveal or copy the new venue’s 22-character (132-bit) key from the header dialog. When browser storage is available, the app saves the generated key in `localStorage` under the venue slug so the creator can keep editing after a reload. Keys never appear in URLs, toasts or logs. The server stores only a `bcryptjs` hash. Existing four-digit PINs still work for unlocking and saving, but the app does not save them to `localStorage`.
+- **Lock the venue on shared devices.** Locking clears the key from the current tab and removes it from this browser’s storage for future reloads. Other tabs that are already unlocked stay unlocked.
+
+## Keyboard shortcuts
+
+| Action | Shortcut |
+| --- | --- |
+| Undo | `Ctrl+Z` or `Cmd+Z` |
+| Redo | `Ctrl+Shift+Z`, `Cmd+Shift+Z` or `Ctrl+Y` |
+| Remove the selected item | `Delete` or `Backspace` |
+
+Delete shortcuts do not remove canvas items while you're typing in an input or remove a locked Venue Space.
+
+## Testing and verification
+
+Run these commands from the repository root after installing both sets of dependencies:
+
+```sh
+bun run lint
+bun run typecheck
+bun run build
+bun run build:backend
+bun test
+```
+
+On pushes to `main` and on pull requests, [CI](https://github.com/gabriel1ll7/Seating-Planner/actions/workflows/ci.yml) uses Bun 1.4.0 to install both sets of dependencies with frozen lockfiles and run the checks above. If they pass, a second job starts the Compose stack with PostgreSQL 16 and reapplies the schema to check that it’s safe to rerun. It then tests venue creation and updates, rejection of stale saves (`409 Conflict`) and per-IP rate limits on failed PIN attempts over HTTP.
+
+## Architecture
+
+- **Editor:** React 18 and TypeScript render the sidebar and controls. Konva draws the canvas, and Jotai manages editor state. Vite builds the frontend.
+- **Application server:** In Docker, Bun runs Express 5 to serve the built frontend and API from one origin.
+- **Storage:** PostgreSQL stores each venue as JSONB with a revision number. A save must match the current revision. A stale save returns `409 Conflict` so the editor can offer a reload instead of overwriting newer work.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to report a bug, suggest a feature or submit a change. Seating.Art is licensed under the [MIT License](LICENSE).

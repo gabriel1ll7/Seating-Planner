@@ -8,7 +8,7 @@ import { useAtom, useSetAtom, useAtomValue } from "jotai";
 import {
   baseShapesAtom,
   guestsAtom,
-  tableCounterAtom,
+  addTableAtom,
   totalGuestsAtom,
   shapeAtomsAtom,
   venueSpaceLockedAtom,
@@ -23,11 +23,11 @@ import { GuestAssignmentModal } from "./GuestAssignmentModal";
 import { RenameElementModal } from "./RenameElementModal";
 import { SortedCanvasStageAdapter } from "./SortedCanvasStageAdapter";
 import { useVenuePersistence } from "@/hooks/useVenuePersistence";
-import { nanoid } from "nanoid";
 import {
   Sheet,
   SheetContent,
   SheetHeader,
+  SheetDescription,
   SheetTitle,
 } from "@/components/ui/sheet";
 
@@ -56,11 +56,12 @@ export const SeatingChartApp = () => {
     retryLoad,
     handleResetVenue,
     attemptUnlock,
+    forgetKey,
     retrySave,
     keepDraft,
     loadServerVersion,
   } = useVenuePersistence();
-  const { saveError, announcePin, pin } = session;
+  const { saveError, announcePin, pin, keyStored } = session;
   const editMode = pin !== null;
 
   const [isSheetOpen, setIsSheetOpen] = useState(false);
@@ -80,7 +81,7 @@ export const SeatingChartApp = () => {
 
   const setBaseShapes = useSetAtom(baseShapesAtom);
   const setGuests = useSetAtom(guestsAtom);
-  const [tableCounterValue, setTableCounter] = useAtom(tableCounterAtom);
+  const addTable = useSetAtom(addTableAtom);
   const [totalGuests] = useAtom(totalGuestsAtom);
   const [guestsValue] = useAtom(guestsAtom);
   const [shapeAtoms] = useAtom(shapeAtomsAtom);
@@ -123,13 +124,16 @@ export const SeatingChartApp = () => {
   useEffect(() => {
     if (announcePin && pin) {
       toast({
-        title: `Your PIN is ${pin}`,
-        description:
-          "Write it down. You need it to edit this venue after you reload the page.",
+        title: "Copy your edit key",
+        description: `${
+          keyStored
+            ? "This browser saves it, but you need a copy to edit on other devices or after this browser's data is cleared."
+            : "This browser has not saved it, so you need a copy to edit this venue after you reload the page."
+        } Open Edit key in the header to copy it.`,
         duration: 15000,
       });
     }
-  }, [announcePin, pin, toast]);
+  }, [announcePin, pin, keyStored, toast]);
 
   const handleReset = useCallback(() => {
     if (
@@ -151,8 +155,42 @@ export const SeatingChartApp = () => {
     }
   };
 
+  const handleForgetKey = (): boolean => {
+    const question = keyStored
+      ? "Forget the edit key in this browser and lock editing?"
+      : "Lock editing?";
+    const draftWarning = session.dirty
+      ? " You also need it to save your unsaved changes."
+      : "";
+    if (
+      !window.confirm(
+        `${question} You need the key to edit here again, and a lost key cannot be recovered.${draftWarning}`,
+      )
+    ) {
+      return false;
+    }
+    const removed = forgetKey();
+    toast(
+      removed
+        ? {
+            title: "Editing Locked",
+            description: keyStored
+              ? "The edit key was removed from this browser. Enter it to edit again."
+              : "Enter the edit key to edit again.",
+          }
+        : {
+            title: "Edit Key Not Removed",
+            description:
+              "Editing is locked, but this browser may still have the key. Clear this site's data to remove it.",
+            variant: "destructive",
+          },
+    );
+    return true;
+  };
+
   const handleAddTable = () => {
-    if (editMode === false) {
+    const newTable = addTable();
+    if (!newTable) {
       toast({
         title: "View-Only Mode",
         description: "Cannot add tables while in view-only mode.",
@@ -160,18 +198,6 @@ export const SeatingChartApp = () => {
       });
       return;
     }
-    const currentTableCounter = tableCounterValue;
-    const newTable: Table = {
-      id: `table-${Date.now()}-${nanoid(4)}`,
-      type: "table",
-      number: currentTableCounter,
-      x: 200 + Math.random() * 200,
-      y: 150 + Math.random() * 150,
-      radius: 60,
-      capacity: 8,
-    };
-    setBaseShapes((prevShapes) => [...prevShapes, newTable]);
-    setTableCounter((prev) => prev + 1);
 
     toast({
       title: "Table Added",
@@ -354,6 +380,10 @@ export const SeatingChartApp = () => {
         onToggleMobileSidebar={() => setIsSheetOpen((prev) => !prev)}
         isMobileSidebarOpen={isSheetOpen}
         attemptUnlock={attemptUnlock}
+        slug={session.slug}
+        isLocalOnly={session.localOnly}
+        isKeyStored={keyStored}
+        onForgetKey={handleForgetKey}
       />
       {needsAction && (
         <div
@@ -362,7 +392,10 @@ export const SeatingChartApp = () => {
         >
           <p>
             {draftReason}You have unsaved changes. {draftLocation}
-            {!editMode && " Enter the PIN to save them."}
+            {!editMode &&
+              (session.localOnly
+                ? " Reload the page to save them as a new venue."
+                : " Enter the edit key to save them.")}
           </p>
           {session.server && (
             <Button
@@ -399,6 +432,9 @@ export const SeatingChartApp = () => {
             >
               <SheetHeader className="p-5 pb-2 sr-only">
                 <SheetTitle>Guest List and Tables</SheetTitle>
+                <SheetDescription>
+                  Add guests and assign them to tables.
+                </SheetDescription>
               </SheetHeader>
               <Sidebar
                 guests={guestsValue}
@@ -410,7 +446,7 @@ export const SeatingChartApp = () => {
             </SheetContent>
           </Sheet>
         )}
-        <div className="flex-1 flex flex-col p-4 md:p-5 border-l border-border/40 bg-background/50">
+        <div className="flex-1 min-w-0 flex flex-col p-4 md:p-5 border-l border-border/40 bg-background/50">
           <div
             className="flex-1 relative rounded-lg border border-border/40 shadow-md overflow-hidden"
             tabIndex={1}
