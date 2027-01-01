@@ -3,7 +3,7 @@ import { Toaster as Sonner } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { ErrorBoundary } from "react-error-boundary";
+import { ErrorBoundary, type FallbackProps } from "react-error-boundary";
 import Index from "./pages/Index";
 import NotFound from "./pages/NotFound";
 import { ThemeProvider } from "./components/ThemeProvider";
@@ -11,7 +11,7 @@ import { ThemeProvider } from "./components/ThemeProvider";
 const queryClient = new QueryClient();
 
 // Error fallback component
-function ErrorFallback({ error }: { error: Error }) {
+function ErrorFallback({ error }: FallbackProps) {
   return (
     <div className="flex flex-col items-center justify-center h-screen bg-background text-foreground p-8">
       <div className="max-w-md text-center">
@@ -20,7 +20,7 @@ function ErrorFallback({ error }: { error: Error }) {
           The app encountered an error. Your work is saved automatically.
         </p>
         <p className="text-sm text-muted-foreground mb-6 font-mono bg-muted p-3 rounded">
-          {error.message}
+          {error instanceof Error ? error.message : String(error)}
         </p>
         <button
           onClick={() => window.location.reload()}

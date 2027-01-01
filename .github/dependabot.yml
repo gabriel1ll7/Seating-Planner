@@ -36,9 +36,6 @@ updates:
         update-types: ["version-update:semver-major"]
       - dependency-name: "konva"
         update-types: ["version-update:semver-major"]
-      # 6.1.7 breaks tsc at src/App.tsx:37.
-      - dependency-name: "react-error-boundary"
-        versions: [">=6.1.0"]
   - package-ecosystem: "bun"
     directory: "/server"
     schedule:
