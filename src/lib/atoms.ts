@@ -15,6 +15,7 @@ import {
   mapGuestsByChair,
   nextFreeSeat,
 } from "../utils/venueUtils";
+import { planGuestImport } from "../utils/guestImport";
 
 // Define Shape union type and export it
 export type Shape = VenueElement | Table;
@@ -217,6 +218,30 @@ export const guestsByChairAtom = atom((get) =>
   mapGuestsByChair(get(guestsAtom)),
 );
 
+// Text typed in the guest list search
+export const guestSearchAtom = atom("");
+
+// IDs of guests whose full name or "Table N" contains the search text, or null without a search
+export const guestSearchMatchesAtom = atom((get): Set<string> | null => {
+  const query = get(guestSearchAtom).trim().toLowerCase();
+  if (!query) return null;
+  const tableLabels = new Map<string, string>();
+  for (const shape of get(baseShapesAtom)) {
+    if (shape.type === "table") {
+      tableLabels.set(shape.id, `table ${shape.number}`);
+    }
+  }
+  return new Set(
+    get(guestsAtom)
+      .filter(
+        (g) =>
+          `${g.firstName} ${g.lastName}`.toLowerCase().includes(query) ||
+          tableLabels.get(g.tableId)?.includes(query),
+      )
+      .map((g) => g.id),
+  );
+});
+
 // --- Editor Actions ---
 // Each action validates against current state and writes shapes and guests in one store update.
 
@@ -246,7 +271,7 @@ export const addTableAtom = atom(null, (get, set): Table | null => {
   return table;
 });
 
-const newGuestId = () =>
+export const newGuestId = () =>
   `guest-${Date.now()}-${Math.random().toString(16).slice(2)}`;
 
 // Deletes the selected shape and unseats its guests. Returns whether anything was deleted.
@@ -349,6 +374,28 @@ export const addGuestAtom = atom(
       { id: newGuestId(), firstName, lastName: "", ...seat },
     ]);
     return "ok";
+  },
+);
+
+// Adds every guest named in the text, unseated and in one write, or none if there is an error.
+export const importGuestsAtom = atom(
+  null,
+  (get, set, text: string): { added: number; error: string | null } => {
+    if (!get(editModeAtom)) {
+      return {
+        added: 0,
+        error: "Cannot import guests while in view-only mode.",
+      };
+    }
+    const { guests, error } = planGuestImport(
+      text,
+      get(venueDataAtom),
+      newGuestId,
+    );
+    if (error) return { added: 0, error };
+    if (guests.length === 0) return { added: 0, error: "No names found." };
+    set(guestsAtom, (prev) => [...prev, ...guests]);
+    return { added: guests.length, error: null };
   },
 );
 

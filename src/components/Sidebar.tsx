@@ -14,8 +14,18 @@ import {
   editModeAtom,
   addGuestAtom,
   moveGuestAtom,
+  guestSearchAtom,
+  guestSearchMatchesAtom,
+  importGuestsAtom,
+  newGuestId,
+  venueDataAtom,
 } from "@/lib/atoms";
 import { Guest, Table } from "../types/seatingChart";
+import {
+  MAX_REQUEST_BYTES,
+  TOO_LARGE_ERROR,
+  planGuestImport,
+} from "../utils/guestImport";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import {
@@ -25,10 +35,24 @@ import {
   User2,
   Info,
   Table2 as TableIcon,
+  ListPlus,
+  Search,
+  X,
 } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Label } from "@/components/ui/label";
+import {
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  DialogTrigger,
+} from "@/components/ui/dialog";
 import { useToast } from "@/components/ui/use-toast";
 import {
   DndContext,
@@ -49,6 +73,128 @@ interface SidebarProps {
   isInSheet?: boolean;
 }
 
+const guestCount = (count: number) => `${count} guest${count === 1 ? "" : "s"}`;
+
+// Mounted only while the dialog is open, so every opening starts empty
+const BulkImportForm = ({ onDone }: { onDone: () => void }) => {
+  const venueData = useAtomValue(venueDataAtom);
+  const importGuests = useSetAtom(importGuestsAtom);
+  const { toast } = useToast();
+  const [text, setText] = useState("");
+  const [actionError, setActionError] = useState<string | null>(null);
+  const pendingFile = useRef<File | null>(null);
+
+  const plan = useMemo(
+    () => planGuestImport(text, venueData, newGuestId),
+    [text, venueData],
+  );
+  const error = actionError ?? plan.error;
+
+  const changeText = (value: string) => {
+    pendingFile.current = null;
+    setText(value);
+    setActionError(null);
+  };
+
+  const handleFile = async (file: File | undefined) => {
+    if (!file) return;
+    // Names from before must not stay importable while this file loads or if it fails
+    changeText("");
+    if (file.size > MAX_REQUEST_BYTES) {
+      setActionError(TOO_LARGE_ERROR);
+      return;
+    }
+    // Typing or choosing another file replaces the pending one, so a late result is ignored
+    pendingFile.current = file;
+    try {
+      const contents = await file.text();
+      if (pendingFile.current === file) changeText(contents);
+    } catch {
+      if (pendingFile.current === file) {
+        setActionError("This file could not be read. Paste the names instead.");
+      }
+    }
+  };
+
+  const handleImport = () => {
+    const result = importGuests(text);
+    if (result.error) {
+      setActionError(result.error);
+      return;
+    }
+    toast({
+      title: "Guests Imported",
+      description: `Added ${guestCount(result.added)} to Unassigned Guests.`,
+    });
+    onDone();
+  };
+
+  return (
+    <>
+      <div className="grid gap-4">
+        <div className="grid gap-2">
+          <Label htmlFor="bulk-import-names">Guest names</Label>
+          <textarea
+            id="bulk-import-names"
+            rows={8}
+            value={text}
+            onChange={(e) => changeText(e.target.value)}
+            placeholder={'Ann Lee\nBob Stone\n"Smith, John"'}
+            aria-invalid={error !== null}
+            aria-describedby={
+              error ? "bulk-import-hint bulk-import-error" : "bulk-import-hint"
+            }
+            className="w-full resize-y rounded-md border border-input bg-background px-3 py-2 text-base ring-offset-background placeholder:text-muted-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 md:text-sm"
+          />
+          <p id="bulk-import-hint" className="text-sm text-muted-foreground">
+            Put names that contain a comma in double quotes. A first line that
+            says only Name or Guest is skipped.
+          </p>
+        </div>
+        <div className="grid gap-2">
+          <Label htmlFor="bulk-import-file">Or load a .txt or .csv file</Label>
+          <Input
+            id="bulk-import-file"
+            type="file"
+            accept=".txt,.csv"
+            // Lets the same file be chosen again after it was fixed
+            onClick={(e) => {
+              e.currentTarget.value = "";
+            }}
+            onChange={(e) => handleFile(e.target.files?.[0])}
+          />
+        </div>
+        {error && (
+          <p
+            id="bulk-import-error"
+            role="alert"
+            className="rounded-md border border-destructive/50 bg-destructive/10 px-3 py-2 text-sm text-foreground"
+          >
+            {error}
+          </p>
+        )}
+        <p role="status" className="text-sm font-medium">
+          {guestCount(plan.guests.length)} found
+        </p>
+      </div>
+      <DialogFooter className="gap-2 sm:gap-0">
+        <DialogClose asChild>
+          <Button type="button" variant="outline">
+            Cancel
+          </Button>
+        </DialogClose>
+        <Button
+          type="button"
+          onClick={handleImport}
+          disabled={error !== null || plan.guests.length === 0}
+        >
+          Import Guests
+        </Button>
+      </DialogFooter>
+    </>
+  );
+};
+
 export const Sidebar: React.FC<SidebarProps> = ({
   guests,
   tables,
@@ -62,6 +208,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const addGuest = useSetAtom(addGuestAtom);
   const moveGuest = useSetAtom(moveGuestAtom);
   const editMode = useAtomValue(editModeAtom);
+  const [search, setSearch] = useAtom(guestSearchAtom);
+  const searchMatches = useAtomValue(guestSearchMatchesAtom);
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const [isImportOpen, setIsImportOpen] = useState(false);
   const [newGuestNames, setNewGuestNames] = useState<Record<string, string>>(
     {},
   );
@@ -305,6 +455,72 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {tables.length} Table{tables.length === 1 ? "" : "s"}
           </Badge>
         </div>
+        <div className="mt-4 space-y-3">
+          <div className="relative">
+            <Search
+              size={16}
+              className="absolute left-3 top-1/2 -translate-y-1/2 text-sidebar-foreground/70 pointer-events-none"
+              aria-hidden="true"
+            />
+            <Input
+              ref={searchInputRef}
+              type="text"
+              aria-label="Search guests by name or table"
+              placeholder="Search name or Table 1"
+              className="h-9 pl-9 pr-10 bg-sidebar-accent/20 border-sidebar-border/30 text-sidebar-foreground placeholder:text-sidebar-foreground/70"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+            {search && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label="Clear search"
+                className="absolute right-1 top-1/2 h-7 w-7 -translate-y-1/2 text-sidebar-foreground/80"
+                onClick={() => {
+                  setSearch("");
+                  // Keeps Delete and Ctrl+Z in the input instead of on the canvas
+                  searchInputRef.current?.focus();
+                }}
+              >
+                <X size={16} />
+              </Button>
+            )}
+          </div>
+          <p
+            role="status"
+            className={
+              searchMatches ? "text-xs text-sidebar-foreground/80" : "sr-only"
+            }
+          >
+            {searchMatches &&
+              `Showing ${searchMatches.size} of ${guestCount(totalGuestCount)}`}
+          </p>
+          {editMode && (
+            <Dialog open={isImportOpen} onOpenChange={setIsImportOpen}>
+              <DialogTrigger asChild>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  className="w-full text-sidebar-foreground/80 border-sidebar-border/50 hover:bg-sidebar-accent/30 hover:text-sidebar-foreground"
+                >
+                  <ListPlus size={16} className="mr-2" />
+                  Bulk Import
+                </Button>
+              </DialogTrigger>
+              <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-[425px]">
+                <DialogHeader>
+                  <DialogTitle>Bulk Import Guests</DialogTitle>
+                  <DialogDescription>
+                    Paste one name per line, or separate names with commas.
+                  </DialogDescription>
+                </DialogHeader>
+                <BulkImportForm onDone={() => setIsImportOpen(false)} />
+              </DialogContent>
+            </Dialog>
+          )}
+        </div>
       </div>
 
       {Object.keys(groupedGuests).length === 0 ? (
@@ -342,6 +558,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                     key={tableId}
                     tableId={tableId}
                     groupData={groupData}
+                    visibleGuestIds={searchMatches}
                     isUnassigned={isUnassigned}
                     hoveredGuestId={hoveredGuestId}
                     newGuestName={newGuestNames[tableId] || ""}

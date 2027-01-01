@@ -367,6 +367,7 @@ const TableCircleContent: React.FC<{
 
         {/* Buttons container for centering the controls */}
         <Group
+          name="controls" // Left out of image exports
           x={0}
           y={FONT_SIZE_SMALL + PADDING * 3}
           visible={isTableHovered || isSelected}

@@ -18,6 +18,7 @@ interface GroupData {
 interface DroppableTableSectionProps {
   tableId: string;
   groupData: GroupData;
+  visibleGuestIds: Set<string> | null; // Rows to show; null shows all
   isUnassigned: boolean;
   hoveredGuestId: string | null;
   newGuestName: string; // For the input field
@@ -39,6 +40,7 @@ interface DroppableTableSectionProps {
 export const DroppableTableSection: React.FC<DroppableTableSectionProps> = ({
   tableId,
   groupData,
+  visibleGuestIds,
   isUnassigned,
   hoveredGuestId,
   newGuestName,
@@ -56,6 +58,10 @@ export const DroppableTableSection: React.FC<DroppableTableSectionProps> = ({
   const { setNodeRef, isOver } = useDroppable({ id: tableId });
   const totalSeats = groupData.tableCapacity || 0;
   const occupiedSeats = groupData.guests.length;
+
+  const visibleGuests = visibleGuestIds
+    ? groupData.guests.filter((guest) => visibleGuestIds.has(guest.id))
+    : groupData.guests;
 
   const outlineClass = isFlashingError
     ? "outline outline-2 outline-destructive outline-offset-2 ring-destructive"
@@ -112,7 +118,7 @@ export const DroppableTableSection: React.FC<DroppableTableSectionProps> = ({
 
       {/* Guest List */}
       <ul className="space-y-1">
-        {groupData.guests.map((guest) => (
+        {visibleGuests.map((guest) => (
           <DraggableGuestListItem
             key={guest.id}
             guest={guest}

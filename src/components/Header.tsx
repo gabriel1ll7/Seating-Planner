@@ -19,6 +19,7 @@ import {
   Link2,
   Copy,
   Trash2,
+  Download,
   type LucideIcon,
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
@@ -41,8 +42,10 @@ import {
   DialogTitle,
   DialogTrigger,
 } from "@/components/ui/dialog";
-import { useAtom, useAtomValue, useSetAtom } from "jotai";
+import { useAtom, useAtomValue, useSetAtom, useStore } from "jotai";
 import {
+  baseShapesAtom,
+  guestsAtom,
   eventTitleAtom,
   editModeAtom,
   venuePinAtom,
@@ -52,6 +55,13 @@ import {
   undoAtom,
   redoAtom,
 } from "@/lib/atoms";
+import { stageAtom } from "@/lib/stageAtom";
+import {
+  ExportError,
+  exportBaseName,
+  exportGuestListToCsv,
+  exportStageToPng,
+} from "@/utils/exportUtils";
 import { isEditCredential } from "@shared/types/venue";
 import { useToast } from "@/components/ui/use-toast";
 
@@ -212,6 +222,83 @@ const EditKeyDialog: React.FC<EditKeyDialogProps> = ({
             </Button>
           </div>
         )}
+      </DialogContent>
+    </Dialog>
+  );
+};
+
+const ExportDialog: React.FC<{ slug: string }> = ({ slug }) => {
+  const store = useStore(); // Read on click, so edits do not re-render this
+  const [isExporting, setIsExporting] = useState(false);
+  const [status, setStatus] = useState({ message: "", isError: false });
+
+  const handleExport = async (format: "PNG" | "CSV") => {
+    if (isExporting) return;
+    setIsExporting(true);
+    setStatus({ message: `Preparing ${format}...`, isError: false });
+    try {
+      const baseName = exportBaseName(store.get(eventTitleAtom), slug);
+      if (format === "PNG") {
+        await exportStageToPng(store.get(stageAtom), { baseName });
+      } else {
+        exportGuestListToCsv(store.get(baseShapesAtom), store.get(guestsAtom), {
+          baseName,
+        });
+      }
+      setStatus({ message: `${format} download started.`, isError: false });
+    } catch (error: unknown) {
+      setStatus({
+        message:
+          error instanceof ExportError
+            ? error.message
+            : `Could not create the ${format}. Try again.`,
+        isError: true,
+      });
+    }
+    setIsExporting(false);
+  };
+
+  return (
+    <Dialog onOpenChange={() => setStatus({ message: "", isError: false })}>
+      <DialogTrigger asChild>
+        <Button
+          variant="outline"
+          className="h-10 border-accent/30 bg-accent/5 hover:bg-accent/15 shadow-sm"
+        >
+          <Download size={16} className="mr-1.5 text-primary/80" />
+          Export
+        </Button>
+      </DialogTrigger>
+      <DialogContent className="sm:max-w-[425px]">
+        <DialogHeader>
+          <DialogTitle>Export seating chart</DialogTitle>
+          <DialogDescription>
+            Download the whole chart as an image, or the guest list with table
+            and seat numbers as a spreadsheet file.
+          </DialogDescription>
+        </DialogHeader>
+        <div className="grid gap-2 sm:grid-cols-2">
+          <Button type="button" onClick={() => handleExport("PNG")}>
+            <Download size={16} className="mr-1.5" /> Download PNG
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => handleExport("CSV")}
+          >
+            <Download size={16} className="mr-1.5" /> Download CSV
+          </Button>
+        </div>
+        <p
+          role="status"
+          className={cn(
+            "min-h-5 text-sm text-muted-foreground",
+            status.isError &&
+              "rounded-md border border-destructive bg-destructive/10 px-3 py-2 text-foreground",
+          )}
+        >
+          {status.message}
+        </p>
       </DialogContent>
     </Dialog>
   );
@@ -600,6 +687,8 @@ export const Header: React.FC<HeaderProps> = ({
             disabled={isLocalOnly}
             onClick={handleCopyLink}
           />
+
+          <ExportDialog slug={slug} />
 
           {/* Edit key display or entry */}
           {editMode && venuePin ? (

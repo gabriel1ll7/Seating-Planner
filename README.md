@@ -12,8 +12,16 @@
 
 Seating.Art is a self-hosted seating chart planner. Lay out a room, seat guests and share a read-only chart with the people setting up your event.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/screenshots/seating-dark.png" />
+  <img alt="Seating.Art visual seating chart editor showing tables, venue elements, and guest assignments" src="docs/screenshots/seating-light.png" />
+</picture>
+
 - **Arrange the room.** Drag tables and venue elements around the canvas. Switch between light and dark themes.
+- **Import guests.** In edit mode, open **Bulk Import** and paste a CSV or names separated by commas or line breaks. Check the live preview for validation errors before importing. One Undo reverses the whole import.
 - **Seat guests.** Drag names from the sidebar or move guests between tables. Tables seat 6–12 people. Shrinking or removing a table returns displaced guests to the unassigned list.
+- **Find guests and tables.** Search in the sidebar in edit or read-only mode. Clear the search to see the full list again.
+- **Export the plan or guest list.** In edit or read-only mode, open **Export** in the header. Download a high-DPI PNG of the floor plan without editing overlays or an RFC 4180 CSV guest list with a UTF-8 byte order mark (BOM) and protection against spreadsheet formula injection.
 - **Undo and redo** up to 50 steps with the header buttons or keyboard shortcuts.
 - **Save without overwriting another editor.** The app retains unsaved drafts offline. If another editor saves first, a conflict banner offers to reload the latest version instead of silently replacing it.
 - **Run it yourself.** Docker Compose starts the app and PostgreSQL together.
@@ -49,12 +57,14 @@ bun install --frozen-lockfile
 (cd server && bun install --frozen-lockfile)
 ```
 
+These commands use Bun’s text lockfiles, `bun.lock` and `server/bun.lock`. [Dependabot](.github/dependabot.yml) checks for updates to Bun dependencies and GitHub Actions.
+
 The following example assumes your local PostgreSQL role can connect to `localhost:5432` and create databases. If you already have a development database, skip `createdb` and export its connection URL instead.
 
 ```sh
 createdb -h localhost -p 5432 seating_art
 export DATABASE_URL='postgresql://localhost:5432/seating_art'
-psql "$DATABASE_URL" -f server/src/sql/init_db.sql
+(cd server && bun run db:init)
 bun run dev
 ```
 
@@ -65,10 +75,12 @@ Open [http://localhost:8080](http://localhost:8080). Vite serves the editor on p
 For a new standalone database or an existing installation, run the schema script from the repository root with `DATABASE_URL` pointing to the target database. For an upgrade, back up the database and stop writes first. Run this from an environment that can reach PostgreSQL; you don't need to expose the database port publicly.
 
 ```sh
-psql "$DATABASE_URL" -f server/src/sql/init_db.sql
+psql -v ON_ERROR_STOP=1 "${DATABASE_URL:?required}" -f server/src/sql/init_db.sql
 ```
 
-The script is safe to rerun. It creates the `venues` table if needed and adds the `revision` column to older tables without deleting charts. **Reusing a PostgreSQL volume does not rerun first-start initialization scripts.** Apply the upgrade explicitly before starting the updated app. The `server` package's `db:init` script targets a fixed local database on port 5433, so use the command above for other connections.
+With Bun installed, `(cd server && bun run db:init)` runs the same command. Both require `DATABASE_URL` and stop at the first SQL error.
+
+The script is safe to rerun. It creates the `venues` table if needed and adds the `revision` column to older tables without deleting charts. **Reusing a PostgreSQL volume does not rerun first-start initialization scripts.** Apply the upgrade explicitly before starting the updated app.
 
 ## Reverse proxy and production security
 
@@ -100,6 +112,8 @@ bun run build
 bun run build:backend
 bun test
 ```
+
+To run only the server tests, use `(cd server && bun run test)`. The script runs `bun test ../tests/server` from the `server` directory.
 
 On pushes to `main` and on pull requests, [CI](https://github.com/gabriel1ll7/Seating-Planner/actions/workflows/ci.yml) uses Bun 1.4.0 to install both sets of dependencies with frozen lockfiles and run the checks above. If they pass, a second job starts the Compose stack with PostgreSQL 16 and reapplies the schema to check that it’s safe to rerun. It then tests venue creation and updates, rejection of stale saves (`409 Conflict`) and per-IP rate limits on failed PIN attempts over HTTP.
 

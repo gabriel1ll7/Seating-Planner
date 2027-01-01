@@ -31,6 +31,29 @@ export default defineConfig(({ mode }) => ({
     },
   },
   plugins: [react()].filter(Boolean),
+  build: {
+    rollupOptions: {
+      output: {
+        manualChunks(id: string) {
+          // CommonJS helpers live with React, which every chunk already loads
+          if (
+            id.includes("commonjsHelpers") ||
+            /node_modules\/(react|react-dom|scheduler)\//.test(id)
+          ) {
+            return "react";
+          }
+          if (
+            /node_modules\/(konva|react-konva|react-reconciler|its-fine)\//.test(
+              id,
+            )
+          ) {
+            return "canvas";
+          }
+          return undefined;
+        },
+      },
+    },
+  },
   resolve: {
     alias: {
       "@": path.resolve(__dirname, "./src"),

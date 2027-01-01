@@ -3,7 +3,7 @@ WORKDIR /app
 
 # --- Builder: frontend build, devDependencies included (NODE_ENV unset) ---
 FROM base AS builder
-COPY package.json bun.lockb ./
+COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
 COPY tsconfig.json tsconfig.app.json tsconfig.node.json ./
 COPY vite.config.ts tailwind.config.ts postcss.config.js components.json index.html ./
@@ -18,7 +18,7 @@ ENV NODE_ENV=production
 ENV PORT=8080
 ENV HOST=0.0.0.0
 
-COPY server/package.json server/bun.lockb ./server/
+COPY server/package.json server/bun.lock ./server/
 RUN cd server && bun install --production --frozen-lockfile
 COPY server/tsconfig.json ./server/
 COPY server/src ./server/src

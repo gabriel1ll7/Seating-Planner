@@ -5,28 +5,28 @@
   "devDependencies": {
     "@types/bcryptjs": "^2.4.6",
     "@types/bun": "latest",
-    "@types/cors": "^2.8.17",
-    "@types/express": "^5.0.1",
-    "@types/node": "^22.15.12",
-    "@types/pg": "^8.12.0",
+    "@types/cors": "^2.8.19",
+    "@types/express": "^5.0.6",
+    "@types/node": "^22.20.8",
+    "@types/pg": "^8.23.1",
     "dotenv-cli": "^8.0.0",
-    "typescript": "^5.8.3"
+    "typescript": "^5.9.3"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
-    "cors": "^2.8.5",
-    "dotenv": "^16.5.0",
-    "express": "^5.1.0",
-    "express-rate-limit": "^7.5.0",
-    "nanoid": "^5.1.5",
-    "pg": "^8.15.6"
+    "cors": "^2.8.6",
+    "dotenv": "^16.6.1",
+    "express": "^5.3.0",
+    "express-rate-limit": "^7.5.1",
+    "nanoid": "^5.1.16",
+    "pg": "^8.23.1"
   },
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
+    "test": "bun test ../tests/server",
     "dev": "PORT=3000 bun --watch src/index.ts",
     "build": "tsc --noEmit && bun build src/index.ts --target=node --packages=external --outdir=dist",
     "typecheck": "tsc --noEmit",
     "start": "node dist/index.js",
-    "db:init": "dotenv -- psql -h localhost -p 5433 -U postgres -d postgres -f src/sql/init_db.sql"
+    "db:init": "dotenv -- sh -c 'psql -v ON_ERROR_STOP=1 \"${DATABASE_URL:?required}\" -f src/sql/init_db.sql'"
   }
 }

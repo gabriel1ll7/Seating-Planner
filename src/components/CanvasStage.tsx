@@ -16,6 +16,7 @@ import {
   undoAtom,
   redoAtom,
 } from "../lib/atoms";
+import { stageAtom } from "../lib/stageAtom";
 import { PrimitiveAtom, type Getter } from "jotai"; // Import atom types
 import { useAtomCallback } from "jotai/utils";
 import { ElementRect } from "./ElementRect"; // Import ElementRect
@@ -61,6 +62,15 @@ const VenueElementRenderer: React.FC<{
 
 export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
   const stageRef = useRef<Konva.Stage>(null);
+  const setStage = useSetAtom(stageAtom);
+  // Stable ref callback. It gets null on unmount, which clears both.
+  const registerStage = useCallback(
+    (stage: Konva.Stage | null) => {
+      stageRef.current = stage;
+      setStage(stage);
+    },
+    [setStage],
+  );
   const containerRef = useRef<HTMLDivElement>(null); // Ref for the container div
   const [stageSize, setStageSize] = useState({ width: 0, height: 0 }); // State for dynamic size
   const [stagePos, setStagePos] = useState({ x: 0, y: 0 });
@@ -374,7 +384,7 @@ export const CanvasStage: React.FC<CanvasStageProps> = ({ shapeAtoms }) => {
       {/* Conditionally render Stage only when dimensions are known and valid */}
       {stageSize.width > 0 && stageSize.height > 0 ? (
         <Stage
-          ref={stageRef}
+          ref={registerStage}
           width={stageSize.width}
           height={stageSize.height}
           onWheel={handleWheel}
