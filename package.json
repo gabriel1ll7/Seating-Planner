@@ -30,7 +30,7 @@
     "clsx": "^2.1.1",
     "jotai": "^2.20.3",
     "konva": "^9.3.22",
-    "lucide-react": "^0.462.0",
+    "lucide-react": "^1.96.0",
     "nanoid": "^5.1.16",
     "next-themes": "^0.3.0",
     "react": "^18.3.1",
